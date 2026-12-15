@@ -3,6 +3,7 @@ import { createProjectBannerDataUrl } from '../art/pixelTextures';
 import { createRemakePortraitDataUrl } from '../art/sakuraTextures';
 import { PORTFOLIO_DATA, type ProjectItem } from '../data/portfolio';
 import { CHURCH_DIALOGUES } from '../world/churchLayout';
+import { MEADOW_DIALOGUES } from '../world/meadowLayout';
 import {
   PALACE_EXHIBITS,
   PALACE_REALM,
@@ -13,6 +14,23 @@ import { SAKURA_DIALOGUES } from '../world/sakuraLayout';
 import type { GraphicsQuality } from '../world/HD2DRenderer';
 import type { HeroSkin } from '../world/PlayerController';
 import type { RealmDefinition, RealmId } from '../world/realmTypes';
+
+export interface DialogueChoice {
+  label: string;
+  primary?: boolean;
+  onSelect: () => void;
+}
+
+const NPC_PORTRAIT_FILES: Record<string, string> = {
+  aerith: './art/npc-aerith-portrait.png?v=6',
+  cloud: './art/npc-cloud-portrait.png?v=6',
+  tifa: './art/npc-tifa-portrait.png?v=6',
+  zack: './art/npc-zack-portrait.png?v=6',
+  shinoaki: './art/npc-shinoaki-portrait.png?v=6',
+  hinata: './art/npc-shinoaki-portrait.png?v=6',
+  nanako: './art/npc-nanako-portrait.png?v=6',
+  eiko: './art/npc-eiko-portrait.png?v=6',
+};
 
 export interface UIActions {
   onStartExplore: () => void;
@@ -96,6 +114,7 @@ export class UIManager {
   private readonly mapTabPalace: HTMLButtonElement;
   private readonly mapTabChurch: HTMLButtonElement;
   private readonly mapTabSakura: HTMLButtonElement;
+  private readonly mapTabMeadow: HTMLButtonElement;
   private readonly minimapCanvas: HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D | null;
   private readonly dialogueBox: HTMLElement;
@@ -103,6 +122,7 @@ export class UIManager {
   private readonly dialogueNameEl: HTMLElement;
   private readonly dialogueRoleEl: HTMLElement;
   private readonly dialogueTextEl: HTMLElement;
+  private readonly dialogueChoicesEl: HTMLElement;
   private readonly dialoguePageEl: HTMLElement;
   private readonly modalBackdrop: HTMLElement;
   private readonly modalCard: HTMLElement;
@@ -140,8 +160,8 @@ export class UIManager {
 
     const emblemStage = el('div', 'title-emblem-stage');
     const keyArt = el('img', 'title-keyart-img');
-    keyArt.src = './art/title-keyart.png';
-    keyArt.alt = 'Final Fantasy Resonance Crystal Crest Illustration';
+    keyArt.src = './art/title-keyart.png?v=6';
+    keyArt.alt = 'Azur Starfield Celestial Compass Emblem';
     emblemStage.append(keyArt);
 
     const wordmark = el('div', 'title-wordmark');
@@ -163,7 +183,7 @@ export class UIManager {
     const titleMenu = el('div', 'title-menu');
     const enterBtn = el('button', 'title-cmd');
     enterBtn.type = 'button';
-    enterBtn.append(el('span', 'title-cmd-diamond', '◇'), el('span', undefined, 'ENTER THE PALACE'));
+    enterBtn.append(el('span', 'title-cmd-diamond', '✦'), el('span', undefined, 'ENTER STARLIGHT PLAZA'));
     enterBtn.addEventListener('click', () => {
       this.dismissTitle();
       this.actions.onStartExplore();
@@ -172,7 +192,7 @@ export class UIManager {
     const quickBtn = el('button', 'title-cmd');
     quickBtn.type = 'button';
     quickBtn.append(
-      el('span', 'title-cmd-diamond', '◇'),
+      el('span', 'title-cmd-diamond', '✦'),
       el('span', undefined, `QUICK PROJECT LIST (${PORTFOLIO_DATA.projects.length})`),
     );
     quickBtn.addEventListener('click', () => {
@@ -233,7 +253,7 @@ export class UIManager {
     hudTop.append(partyUnit);
 
     const hudActions = el('div', 'hud-actions');
-    const projectsBtn = el('button', 'ff-btn ff-btn--primary', `◇ Projects (${PORTFOLIO_DATA.projects.length})`);
+    const projectsBtn = el('button', 'ff-btn ff-btn--primary', `✦ Projects (${PORTFOLIO_DATA.projects.length})`);
     projectsBtn.type = 'button';
     projectsBtn.addEventListener('click', () => {
       this.actions.onPlayCursor();
@@ -320,11 +340,13 @@ export class UIManager {
       wrap.append(el('span', 'kbd', k), document.createTextNode(` ${label}`));
       controlsBar.append(wrap);
     };
-    appendControl('WASD', 'Walk');
+    appendControl('WASD / Click', 'Move');
     appendControl('Shift', 'Dash');
+    appendControl('Scroll', 'Zoom');
+    appendControl('R-Drag', 'Camera');
     appendControl('E', 'Open');
-    appendControl('C', 'Swap Hero');
-    appendControl('M', 'World Map');
+    appendControl('C', 'Hero');
+    appendControl('M', 'Map');
     appendControl('P', 'Projects');
     this.root.append(controlsBar);
 
@@ -334,7 +356,7 @@ export class UIManager {
     mapHeader.append(el('span', undefined, 'WORLD MAP'), el('span', undefined, '[M]'));
 
     const mapTabs = el('div', 'minimap-tabs');
-    this.mapTabPalace = el('button', 'minimap-tab active', 'Palace');
+    this.mapTabPalace = el('button', 'minimap-tab active', 'Starlight');
     this.mapTabPalace.type = 'button';
     this.mapTabPalace.addEventListener('click', () => {
       if (this.activeRealm.id !== 'palace') {
@@ -355,7 +377,14 @@ export class UIManager {
         this.actions.onSwitchRealm('sakura');
       }
     });
-    mapTabs.append(this.mapTabPalace, this.mapTabChurch, this.mapTabSakura);
+    this.mapTabMeadow = el('button', 'minimap-tab', 'Meadow');
+    this.mapTabMeadow.type = 'button';
+    this.mapTabMeadow.addEventListener('click', () => {
+      if (this.activeRealm.id !== 'meadow') {
+        this.actions.onSwitchRealm('meadow');
+      }
+    });
+    mapTabs.append(this.mapTabPalace, this.mapTabChurch, this.mapTabSakura, this.mapTabMeadow);
 
     this.minimapCanvas = el('canvas', 'minimap-canvas');
     this.minimapCanvas.width = 152;
@@ -373,7 +402,7 @@ export class UIManager {
     // --- 7. Compact RPG Dialogue Box (Palace Archivist + FF7 Church Cast) ---
     this.dialogueBox = el('div', 'ff-panel dialogue-box hidden');
     this.dialoguePortraitEl = el('img', 'dialogue-portrait');
-    this.dialoguePortraitEl.src = './art/archivist-portrait.png';
+    this.dialoguePortraitEl.src = './art/archivist-portrait.png?v=6';
     this.dialoguePortraitEl.alt = PORTFOLIO_DATA.archivistDialogue.speaker;
 
     const dialogueBody = el('div', 'dialogue-body');
@@ -382,6 +411,7 @@ export class UIManager {
     this.dialogueRoleEl = el('span', 'dialogue-role', PORTFOLIO_DATA.archivistDialogue.title);
     speakerRow.append(this.dialogueNameEl, this.dialogueRoleEl);
     this.dialogueTextEl = el('p', 'dialogue-text');
+    this.dialogueChoicesEl = el('div', 'dialogue-choices hidden');
 
     const dialogueFooter = el('div', 'dialogue-footer');
     this.dialoguePageEl = el('span', undefined, '1 / 2');
@@ -390,7 +420,7 @@ export class UIManager {
     nextDialogueBtn.addEventListener('click', () => this.advanceDialogue());
     dialogueFooter.append(this.dialoguePageEl, nextDialogueBtn);
 
-    dialogueBody.append(speakerRow, this.dialogueTextEl, dialogueFooter);
+    dialogueBody.append(speakerRow, this.dialogueTextEl, this.dialogueChoicesEl, dialogueFooter);
     this.dialogueBox.append(this.dialoguePortraitEl, dialogueBody);
     this.root.append(this.dialogueBox);
 
@@ -462,6 +492,7 @@ export class UIManager {
     this.mapTabPalace.classList.toggle('active', realm.id === 'palace');
     this.mapTabChurch.classList.toggle('active', realm.id === 'church');
     this.mapTabSakura.classList.toggle('active', realm.id === 'sakura');
+    this.mapTabMeadow.classList.toggle('active', realm.id === 'meadow');
   }
 
   public flashRealmTransition(): void {
@@ -550,50 +581,201 @@ export class UIManager {
       this.actions.onSwitchRealm('church');
       return;
     }
+    if (exhibit.id === 'portal-to-sakura') {
+      this.actions.onSwitchRealm('sakura');
+      return;
+    }
     if (exhibit.id === 'portal-to-palace') {
       this.actions.onSwitchRealm('palace');
+      return;
+    }
+    if (exhibit.id === 'portal-to-meadow') {
+      this.actions.onSwitchRealm('meadow');
+      return;
+    }
+
+    const meadowDialogue = MEADOW_DIALOGUES[exhibit.id];
+    if (meadowDialogue) {
+      const portraitUrl =
+        NPC_PORTRAIT_FILES[meadowDialogue.portraitId] ?? './art/npc-shinoaki-portrait.png?v=6';
+      const choices: DialogueChoice[] =
+        exhibit.id === 'meadow-friend'
+          ? [
+              {
+                label: '✿ 一起坐在树下吹吹风',
+                primary: true,
+                onSelect: () => {
+                  this.openCustomDialogue(
+                    'Hinata',
+                    'Under the Whispering Oak',
+                    portraitUrl,
+                    [
+                      '嗯！我就知道你会喜欢这里。阳光透过树叶晃呀晃的，什么烦恼都被风吹远了。',
+                      '随时想安静待一会儿，就回这棵老树和秋千下找我吧，这片花海永远给你留着位置～',
+                    ],
+                    [
+                      {
+                        label: '✦ 继续在花海里逛逛',
+                        primary: true,
+                        onSelect: () => this.closeDialogue(true),
+                      },
+                      {
+                        label: '✦ 回星辉圣殿',
+                        onSelect: () => this.actions.onSwitchRealm('palace'),
+                      },
+                    ],
+                  );
+                },
+              },
+              {
+                label: '✦ 去樱花坂道',
+                onSelect: () => this.actions.onSwitchRealm('sakura'),
+              },
+              {
+                label: '✦ 回星辉圣殿',
+                onSelect: () => this.actions.onSwitchRealm('palace'),
+              },
+            ]
+          : [
+              {
+                label: '✦ 继续逛花海',
+                primary: true,
+                onSelect: () => this.closeDialogue(true),
+              },
+              {
+                label: '✦ 回星辉圣殿',
+                onSelect: () => this.actions.onSwitchRealm('palace'),
+              },
+            ];
+      this.openCustomDialogue(
+        meadowDialogue.speaker,
+        meadowDialogue.title,
+        portraitUrl,
+        meadowDialogue.lines,
+        choices,
+      );
       return;
     }
 
     const churchDialogue = CHURCH_DIALOGUES[exhibit.id];
     if (churchDialogue) {
-      let portraitUrl = this.ff7PortraitCache.get(churchDialogue.portraitId);
+      let portraitUrl = NPC_PORTRAIT_FILES[churchDialogue.portraitId] ?? this.ff7PortraitCache.get(churchDialogue.portraitId);
       if (!portraitUrl) {
         portraitUrl = createFF7PortraitDataUrl(churchDialogue.portraitId);
         this.ff7PortraitCache.set(churchDialogue.portraitId, portraitUrl);
       }
+      const choices: DialogueChoice[] =
+        exhibit.id === 'ff7-zack'
+          ? [
+              {
+                label: '✦ Swap Hero Skin [C]',
+                primary: true,
+                onSelect: () => {
+                  this.closeDialogue(true);
+                  this.applyHeroSkin(this.actions.onCycleCharacter());
+                },
+              },
+              {
+                label: '✦ Back to Starlight Plaza',
+                onSelect: () => this.actions.onSwitchRealm('palace'),
+              },
+            ]
+          : [
+              {
+                label: '✦ Visit Sakura Hill',
+                onSelect: () => this.actions.onSwitchRealm('sakura'),
+              },
+              {
+                label: '✦ Back to Starlight Plaza',
+                primary: true,
+                onSelect: () => this.actions.onSwitchRealm('palace'),
+              },
+            ];
       this.openCustomDialogue(
         churchDialogue.speaker,
         churchDialogue.title,
         portraitUrl,
         churchDialogue.lines,
+        choices,
       );
       return;
     }
 
     const sakuraDialogue = SAKURA_DIALOGUES[exhibit.id];
     if (sakuraDialogue) {
-      let portraitUrl = this.remakePortraitCache.get(sakuraDialogue.portraitId);
+      let portraitUrl = NPC_PORTRAIT_FILES[sakuraDialogue.portraitId] ?? this.remakePortraitCache.get(sakuraDialogue.portraitId);
       if (!portraitUrl) {
         portraitUrl = createRemakePortraitDataUrl(sakuraDialogue.portraitId);
         this.remakePortraitCache.set(sakuraDialogue.portraitId, portraitUrl);
       }
+      const choices: DialogueChoice[] = [
+        {
+          label: '✦ Browse ZJ Projects',
+          primary: true,
+          onSelect: () => {
+            this.closeDialogue(true);
+            this.openDrawer();
+          },
+        },
+        {
+          label: '✦ Visit Sector 5 Church',
+          onSelect: () => this.actions.onSwitchRealm('church'),
+        },
+        {
+          label: '✦ Return to Starlight Plaza',
+          onSelect: () => this.actions.onSwitchRealm('palace'),
+        },
+      ];
       this.openCustomDialogue(
         sakuraDialogue.speaker,
         sakuraDialogue.title,
         portraitUrl,
         sakuraDialogue.lines,
+        choices,
       );
       return;
     }
 
     this.markDiscovered(exhibit.id);
     if (exhibit.kind === 'npc') {
+      const aboutExhibit = PALACE_EXHIBITS.find((e) => e.id === 'royal-throne-about');
+      const luminaChoices: DialogueChoice[] = [
+        {
+          label: '✦ Quick Project List',
+          primary: true,
+          onSelect: () => {
+            this.closeDialogue(true);
+            this.openDrawer();
+          },
+        },
+        {
+          label: '✦ Sector 5 Church',
+          onSelect: () => this.actions.onSwitchRealm('church'),
+        },
+        {
+          label: '✦ Sakura Campus Hill',
+          onSelect: () => this.actions.onSwitchRealm('sakura'),
+        },
+        {
+          label: '✿ Whispering Meadow',
+          onSelect: () => this.actions.onSwitchRealm('meadow'),
+        },
+      ];
+      if (aboutExhibit) {
+        luminaChoices.push({
+          label: '✦ Warp to Creator Terrace',
+          onSelect: () => {
+            this.closeDialogue(true);
+            this.actions.onTeleportToExhibit(aboutExhibit);
+          },
+        });
+      }
       this.openCustomDialogue(
         PORTFOLIO_DATA.archivistDialogue.speaker,
         PORTFOLIO_DATA.archivistDialogue.title,
-        './art/archivist-portrait.png',
+        './art/archivist-portrait.png?v=6',
         PORTFOLIO_DATA.archivistDialogue.lines,
+        luminaChoices,
       );
       return;
     }
@@ -622,6 +804,7 @@ export class UIManager {
     role: string,
     portraitUrl: string,
     lines: string[],
+    choices: DialogueChoice[] = [],
   ): void {
     this.closeModal(true);
     this.closeDrawer(true);
@@ -631,6 +814,27 @@ export class UIManager {
     this.dialoguePortraitEl.alt = speaker;
     this.activeDialogueLines = lines;
     this.dialogueIndex = 0;
+
+    this.dialogueChoicesEl.replaceChildren();
+    if (choices.length > 0) {
+      for (const ch of choices) {
+        const btn = el(
+          'button',
+          ch.primary ? 'ff-btn ff-btn--primary dialogue-choice-btn' : 'ff-btn ff-btn--ghost dialogue-choice-btn',
+          ch.label,
+        );
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          this.actions.onPlayCursor();
+          ch.onSelect();
+        });
+        this.dialogueChoicesEl.append(btn);
+      }
+      this.dialogueChoicesEl.classList.remove('hidden');
+    } else {
+      this.dialogueChoicesEl.classList.add('hidden');
+    }
+
     this.dialogueOpen = true;
     this.dialogueBox.classList.remove('hidden');
     this.renderDialogueLine();
@@ -1047,7 +1251,9 @@ export class UIManager {
         ? '#1c1814'
         : this.activeRealm.id === 'sakura'
           ? '#1e2736'
-          : '#132130';
+          : this.activeRealm.id === 'meadow'
+            ? '#16291c'
+            : '#132130';
     ctx.fillRect(0, 0, w, h);
 
     ctx.fillStyle =
@@ -1055,8 +1261,15 @@ export class UIManager {
         ? 'rgba(222, 205, 168, 0.2)'
         : this.activeRealm.id === 'sakura'
           ? 'rgba(255, 196, 218, 0.2)'
-          : 'rgba(230, 220, 192, 0.22)';
-    ctx.strokeStyle = this.activeRealm.id === 'sakura' ? '#ffb8d2' : '#e6dcc0';
+          : this.activeRealm.id === 'meadow'
+            ? 'rgba(148, 224, 132, 0.24)'
+            : 'rgba(230, 220, 192, 0.22)';
+    ctx.strokeStyle =
+      this.activeRealm.id === 'sakura'
+        ? '#ffb8d2'
+        : this.activeRealm.id === 'meadow'
+          ? '#a8e69a'
+          : '#e6dcc0';
     ctx.lineWidth = 1.4;
     ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
@@ -1077,6 +1290,14 @@ export class UIManager {
       ctx.fillStyle = 'rgba(255, 164, 198, 0.52)';
       ctx.fillRect(pad + 2, pad + 6, pathX1 - pad - 4, h - pad * 2 - 12);
       ctx.fillRect(pathX2 + 2, pad + 6, w - pad - pathX2 - 4, h - pad * 2 - 12);
+    } else if (this.activeRealm.id === 'meadow') {
+      // 花海空地中央山丘与四周林带
+      const hillX = toMapX(0);
+      const hillY = toMapY(-7.2);
+      ctx.fillStyle = 'rgba(255, 232, 150, 0.26)';
+      ctx.beginPath();
+      ctx.arc(hillX, hillY, 26, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     if (this.activeRealm.minimapFeature) {

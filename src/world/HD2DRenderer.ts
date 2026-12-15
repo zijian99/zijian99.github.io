@@ -8,16 +8,16 @@ import type { RealmId } from './realmTypes';
 export type GraphicsQuality = 'high' | 'medium' | 'low';
 
 /**
- * Octopath Traveler / Final Fantasy Resonance 风格 HD-2D 移轴景深 + 黄金时刻电影调色 Shader
+ * 蓝色星原（Azur Promilia）× HD-2D 晴空星辉移轴景深 + 明亮动漫调色 Shader
  */
 const HD2D_TILTSHIFT_SHADER = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uFocusY: { value: 0.42 },
-    uFocusRange: { value: 0.22 },
-    uBlurStrength: { value: 2.1 },
-    uVignette: { value: 0.28 },
+    uFocusY: { value: 0.44 },
+    uFocusRange: { value: 0.26 },
+    uBlurStrength: { value: 1.15 },
+    uVignette: { value: 0.14 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -59,15 +59,15 @@ const HD2D_TILTSHIFT_SHADER = {
         color = texture2D(tDiffuse, vUv);
       }
 
-      // Golden-hour highlights + cool twilight sapphire shadows (classic Octopath / FF15 contrast)
+      // 明亮晴空动漫调色：暖日高光 + 清澈天青暗部，避免暗沉发闷
       float luma = dot(color.rgb, vec3(0.299, 0.587, 0.114));
-      vec3 goldenHigh = vec3(1.06, 1.01, 0.94);
-      vec3 twilightShadow = vec3(0.92, 0.96, 1.07);
-      color.rgb *= mix(twilightShadow, goldenHigh, smoothstep(0.18, 0.82, luma));
+      vec3 sunlitHigh = vec3(1.04, 1.02, 0.97);
+      vec3 skyShadow = vec3(0.95, 0.99, 1.06);
+      color.rgb *= mix(skyShadow, sunlitHigh, smoothstep(0.2, 0.85, luma));
 
       vec2 centered = vUv - 0.5;
-      float vig = 1.0 - dot(centered, centered) * uVignette * 1.8;
-      color.rgb *= clamp(vig, 0.65, 1.0);
+      float vig = 1.0 - dot(centered, centered) * uVignette * 1.4;
+      color.rgb *= clamp(vig, 0.78, 1.0);
 
       gl_FragColor = color;
     }
@@ -99,21 +99,26 @@ export class HD2DRenderer {
   private readonly tiltShiftPass: ShaderPass;
   private quality: GraphicsQuality;
 
-  private readonly currentCamPos = new THREE.Vector3(0, 6.6, 26);
+  private readonly currentCamPos = new THREE.Vector3(0, 6.8, 26);
   private readonly currentLookAt = new THREE.Vector3(0, 2.2, 6);
+
+  // 玩家可自由缩放与微调水平偏航角，解决固定镜头看边角展台别扭的问题
+  private zoomFactor = 1.0;
+  private targetZoomFactor = 1.0;
+  private yawOffset = 0;
+  private targetYawOffset = 0;
 
   constructor(canvas: HTMLCanvasElement, initialQuality: GraphicsQuality) {
     this.quality = initialQuality;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#1d2e4c');
-    this.scene.fog = new THREE.FogExp2('#243859', 0.011);
+    this.scene.background = new THREE.Color('#7bc9ff');
+    this.scene.fog = new THREE.FogExp2('#cdeaff', 0.0046);
 
     const width = window.innerWidth || 1280;
     const height = window.innerHeight || 720;
 
-    // 英雄低机位长焦（29°）展现宏伟哥特尖拱、吊灯星盘、彩绘玫瑰窗与远景暮光天际
-    this.camera = new THREE.PerspectiveCamera(29, width / height, 0.5, 160);
+    this.camera = new THREE.PerspectiveCamera(31, width / height, 0.5, 180);
     this.camera.position.copy(this.currentCamPos);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -124,13 +129,13 @@ export class HD2DRenderer {
     this.renderer.shadowMap.enabled = initialQuality === 'high';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.14;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.38, 0.55, 0.74);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.24, 0.5, 0.84);
     this.composer.addPass(this.bloomPass);
 
     this.tiltShiftPass = new ShaderPass(HD2D_TILTSHIFT_SHADER);
@@ -142,6 +147,19 @@ export class HD2DRenderer {
 
   public getQuality(): GraphicsQuality {
     return this.quality;
+  }
+
+  public adjustZoom(delta: number): void {
+    this.targetZoomFactor = THREE.MathUtils.clamp(this.targetZoomFactor + delta, 0.72, 1.38);
+  }
+
+  public adjustYaw(deltaRad: number): void {
+    this.targetYawOffset = THREE.MathUtils.clamp(this.targetYawOffset + deltaRad, -0.42, 0.42);
+  }
+
+  public resetCameraOffsets(): void {
+    this.targetZoomFactor = 1.0;
+    this.targetYawOffset = 0;
   }
 
   public applyQuality(next: GraphicsQuality): void {
@@ -171,27 +189,42 @@ export class HD2DRenderer {
 
   public applyRealmAtmosphere(realmId: RealmId): void {
     const blurUniform = this.tiltShiftPass.uniforms.uBlurStrength;
+    const vigUniform = this.tiltShiftPass.uniforms.uVignette;
     if (realmId === 'church') {
-      this.scene.background = new THREE.Color('#d4c9b2');
-      this.scene.fog = new THREE.FogExp2('#6e6250', 0.0068);
-      this.renderer.toneMappingExposure = 1.18;
+      // 温暖金光动漫教堂氛围：提高曝光与通透度，告别压抑发黑
+      this.scene.background = new THREE.Color('#ead9b8');
+      this.scene.fog = new THREE.FogExp2('#c2ae8c', 0.0038);
+      this.renderer.toneMappingExposure = 1.24;
       this.bloomPass.strength = 0.24;
       this.bloomPass.threshold = 0.82;
-      if (blurUniform) blurUniform.value = 1.45;
+      if (blurUniform) blurUniform.value = 0.9;
+      if (vigUniform) vigUniform.value = 0.1;
     } else if (realmId === 'sakura') {
-      this.scene.background = new THREE.Color('#8ecff9');
-      this.scene.fog = new THREE.FogExp2('#e4f3ff', 0.0032);
-      this.renderer.toneMappingExposure = 1.14;
-      this.bloomPass.strength = 0.16;
-      this.bloomPass.threshold = 0.88;
-      if (blurUniform) blurUniform.value = 0.95;
-    } else {
-      this.scene.background = new THREE.Color('#1d2e4c');
-      this.scene.fog = new THREE.FogExp2('#243859', 0.011);
+      this.scene.background = new THREE.Color('#95d5fc');
+      this.scene.fog = new THREE.FogExp2('#edf7ff', 0.0024);
+      this.renderer.toneMappingExposure = 1.15;
+      this.bloomPass.strength = 0.18;
+      this.bloomPass.threshold = 0.86;
+      if (blurUniform) blurUniform.value = 0.72;
+      if (vigUniform) vigUniform.value = 0.08;
+    } else if (realmId === 'meadow') {
+      // 黄金时刻晚霞乡间花海：温柔橘金暮光 + 淡雾空气感 + 柔焦梦幻光晕
+      this.scene.background = new THREE.Color('#f2ba88');
+      this.scene.fog = new THREE.FogExp2('#f4d2a8', 0.0115);
       this.renderer.toneMappingExposure = 1.18;
       this.bloomPass.strength = 0.34;
       this.bloomPass.threshold = 0.76;
-      if (blurUniform) blurUniform.value = 1.8;
+      if (blurUniform) blurUniform.value = 1.15;
+      if (vigUniform) vigUniform.value = 0.16;
+    } else {
+      // 蓝色星原晴空圣殿氛围：透亮天蓝 + 轻微阳光泛光 + 舒爽清澈雾气
+      this.scene.background = new THREE.Color('#80ceff');
+      this.scene.fog = new THREE.FogExp2('#d6efff', 0.0036);
+      this.renderer.toneMappingExposure = 1.16;
+      this.bloomPass.strength = 0.22;
+      this.bloomPass.threshold = 0.84;
+      if (blurUniform) blurUniform.value = 0.82;
+      if (vigUniform) vigUniform.value = 0.09;
     }
   }
 
@@ -203,38 +236,50 @@ export class HD2DRenderer {
     velocityX: number,
     velocityZ: number,
     snap = false,
+    focusTarget: THREE.Vector3 | null = null,
   ): void {
+    const smooth = snap ? 1 : 1 - Math.exp(-8 * dt);
+    this.zoomFactor += (this.targetZoomFactor - this.zoomFactor) * smooth;
+    this.yawOffset += (this.targetYawOffset - this.yawOffset) * smooth;
+
     const desiredPos = new THREE.Vector3();
     const desiredLook = new THREE.Vector3();
 
     if (mode === 'title') {
-      // Sweeping low cathedral showcase gazing toward the Rose Window & Crystal Astrolabe
+      // 晴空星原圣殿缓缓巡游机位：展示星辉喷泉、环廊项目与远空浮岛尖塔
       desiredPos.set(
-        Math.sin(elapsed * 0.2) * 5.2,
-        5.8 + Math.sin(elapsed * 0.35) * 0.45,
-        15.0 + Math.cos(elapsed * 0.2) * 2.5,
+        Math.sin(elapsed * 0.22) * 5.8,
+        6.4 + Math.sin(elapsed * 0.35) * 0.4,
+        16.2 + Math.cos(elapsed * 0.22) * 2.4,
       );
-      desiredLook.set(0, 3.8, -14.0);
+      desiredLook.set(0, 3.2, -10.5);
     } else if (mode === 'inspect') {
-      desiredPos.set(playerPos.x * 0.9, playerPos.y + 5.2, playerPos.z + 11.4);
-      desiredLook.set(playerPos.x, playerPos.y + 2.0, playerPos.z - 2.6);
+      // 对话/查看展台时平滑拉近并把主角与目标一起收入黄金构图
+      const midX = focusTarget ? (playerPos.x + focusTarget.x) * 0.5 : playerPos.x;
+      const midY = focusTarget ? Math.max(playerPos.y, focusTarget.y) : playerPos.y;
+      const midZ = focusTarget ? (playerPos.z + focusTarget.z) * 0.5 : playerPos.z;
+      desiredPos.set(midX * 0.92, midY + 4.3, midZ + 9.8);
+      desiredLook.set(midX, midY + 1.85, midZ - 1.2);
     } else {
-      // Heroic Octopath / FF Resonance low-angle diorama follow-cam showing towering Gothic arches
       const lookAheadX = velocityX * 0.14;
       const lookAheadZ = velocityZ * 0.1;
+      const baseDist = 15.6 * this.zoomFactor;
+      const baseHeight = 6.5 * this.zoomFactor;
+      const orbitX = Math.sin(this.yawOffset) * baseDist;
+      const orbitZ = Math.cos(this.yawOffset) * baseDist;
       desiredPos.set(
-        THREE.MathUtils.clamp(playerPos.x * 0.86 + lookAheadX, -10.5, 10.5),
-        playerPos.y + 6.4,
-        playerPos.z + 15.8,
+        THREE.MathUtils.clamp(playerPos.x * 0.9 + lookAheadX + orbitX, -14.5, 14.5),
+        playerPos.y + baseHeight,
+        playerPos.z + orbitZ,
       );
       desiredLook.set(
         playerPos.x + lookAheadX * 0.55,
-        playerPos.y + 2.15,
-        playerPos.z - 3.6 + lookAheadZ * 0.5,
+        playerPos.y + 2.05,
+        playerPos.z - 3.2 + lookAheadZ * 0.5,
       );
     }
 
-    const alpha = snap ? 1 : 1 - Math.exp(-5.2 * dt);
+    const alpha = snap ? 1 : 1 - Math.exp(-5.6 * dt);
     this.currentCamPos.lerp(desiredPos, alpha);
     this.currentLookAt.lerp(desiredLook, alpha);
 

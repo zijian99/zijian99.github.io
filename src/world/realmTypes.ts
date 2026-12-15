@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import type { AABB, PalaceExhibit, PalaceZone, Vec2 } from './palaceLayout';
 
-export type RealmId = 'palace' | 'church' | 'sakura';
+export type RealmId = 'palace' | 'church' | 'sakura' | 'meadow';
 
 export interface RealmBounds {
   readonly minX: number;
@@ -34,6 +34,8 @@ export interface RealmWorld {
     elapsed: number,
     nearestExhibitId: string | null,
     discoveredIds: ReadonlySet<string>,
+    playerPos?: THREE.Vector3,
+    hoveredExhibitId?: string | null,
   ) => void;
   setShadowsEnabled: (enabled: boolean) => void;
   dispose: () => void;

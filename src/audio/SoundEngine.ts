@@ -4,6 +4,7 @@ const DEFAULT_BGM_PATHS: Record<RealmId, string> = {
   palace: './audio/palace.mp3',
   church: './audio/church.mp3',
   sakura: './audio/sakura.mp3',
+  meadow: './audio/meadow.mp3',
 };
 
 const BGM_VOLUME = 0.42;

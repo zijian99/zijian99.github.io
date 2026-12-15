@@ -1,12 +1,14 @@
 import * as THREE from 'three';
+import {
+  createNpcEmoteBubbleTexture,
+  createUnifiedWorldTagTexture,
+  loadAnimeNpcTexture,
+  loadEnvTexture,
+} from '../art/npcBubble';
 import { createShadowBlobTexture } from '../art/pixelTextures';
 import {
-  createCampusRoadTextures,
   createCampusSignTexture,
-  createRemakeCharacterSheet,
   createSakuraPetalSpriteTexture,
-  createSakuraSprigTexture,
-  createSpringGrassTexture,
   createUniversityFacadeTexture,
 } from '../art/sakuraTextures';
 import type { PalaceExhibit } from './palaceLayout';
@@ -24,7 +26,10 @@ interface AnimatedSakuraExhibit {
   ringMesh: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
   baseY: number;
-  sheetTex?: THREE.CanvasTexture;
+  isNpc: boolean;
+  bubbleMesh?: THREE.Mesh;
+  bubbleMat?: THREE.MeshBasicMaterial;
+  facingSign?: number;
 }
 
 function createSpringAnimeSkyTexture(): THREE.CanvasTexture {
@@ -49,26 +54,7 @@ function createSpringAnimeSkyTexture(): THREE.CanvasTexture {
 }
 
 function createLabelTexture(title: string, accentHex: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 72;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, 384, 72);
-    ctx.fillStyle = 'rgba(22, 34, 56, 0.8)';
-    ctx.fillRect(16, 12, 352, 48);
-    ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(16, 12, 352, 48);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 24px Cinzel, Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(title, 192, 36);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return createUnifiedWorldTagTexture(title, accentHex, 'sakura');
 }
 
 export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
@@ -139,11 +125,11 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     root.add(hill);
   }
 
-  // --- Bright Anime Spring Morning Sunlight Rig (luminous pastel tones, crisp shadows, zero glare) ---
-  const hemiLight = new THREE.HemisphereLight('#ebf7ff', '#9cc77d', 1.32);
+  // --- 明亮清新的新海诚春日晴空照明 ---
+  const hemiLight = new THREE.HemisphereLight('#f2f9ff', '#b4d896', 1.55);
   root.add(hemiLight);
 
-  const springSun = new THREE.DirectionalLight('#fff6e5', 1.82);
+  const springSun = new THREE.DirectionalLight('#fff8eb', 1.85);
   springSun.position.set(18, 28, 20);
   springSun.castShadow = true;
   springSun.shadow.mapSize.set(2048, 2048);
@@ -157,40 +143,68 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   root.add(springSun);
   shadowLights.push(springSun);
 
-  const sakuraBounce = new THREE.DirectionalLight('#ffdbe9', 0.58);
+  const sakuraBounce = new THREE.DirectionalLight('#ffe3ef', 0.72);
   sakuraBounce.position.set(-16, 12, -14);
   root.add(sakuraBounce);
 
-  // --- Textures ---
-  const roadSet = createCampusRoadTextures(1, 8);
-  track(roadSet.map);
-  track(roadSet.bumpMap);
+  // --- 高清动漫手绘春日樱花坂道贴图（彻底告别搓衣板砖纹与塑料草地）---
+  const texLoader = new THREE.TextureLoader();
+  const roadSlopeMap = track(loadEnvTexture(texLoader, './art/env/sakura-road.jpg', 1, 2.2));
+  const roadFlatMap = track(loadEnvTexture(texLoader, './art/env/sakura-road.jpg', 1, 0.72));
+  const grassTex = track(loadEnvTexture(texLoader, './art/env/sakura-grass.jpg', 4, 6.5));
+  const sprigTex = track(loadAnimeNpcTexture(texLoader, './art/env/sakura-sprig.png'));
 
-  const grassTex = track(createSpringGrassTexture(8, 14));
   const petalSpriteTex = track(createSakuraPetalSpriteTexture());
   const facadeTex = track(createUniversityFacadeTexture());
   const shadowBlobTex = track(createShadowBlobTexture());
 
   const roadMat = track(
     new THREE.MeshStandardMaterial({
-      map: roadSet.map,
-      bumpMap: roadSet.bumpMap,
-      bumpScale: 0.03,
-      roughness: 0.92,
+      map: roadSlopeMap,
+      color: '#fbf9f6',
+      roughness: 0.9,
       metalness: 0.01,
     }),
   );
-  const grassMat = track(new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 }));
-  const concreteMat = track(new THREE.MeshStandardMaterial({ color: '#e4e0d8', roughness: 0.84 }));
-  const whiteSteelMat = track(
-    new THREE.MeshStandardMaterial({ color: '#f2f5f8', roughness: 0.45, metalness: 0.22 }),
+  const roadFlatMat = track(
+    new THREE.MeshStandardMaterial({
+      map: roadFlatMap,
+      color: '#fbf9f6',
+      roughness: 0.9,
+      metalness: 0.01,
+    }),
   );
-  const barkMat = track(new THREE.MeshStandardMaterial({ color: '#6b5046', roughness: 0.9 }));
-  const darkWoodMat = track(new THREE.MeshStandardMaterial({ color: '#784e32', roughness: 0.85 }));
+  const plazaMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#e6dfd8',
+      roughness: 0.88,
+      metalness: 0.02,
+    }),
+  );
+  const grassMat = track(
+    new THREE.MeshStandardMaterial({
+      map: grassTex,
+      color: '#f8fff2',
+      roughness: 0.92,
+    }),
+  );
+  const concreteMat = track(new THREE.MeshStandardMaterial({ color: '#f0ece4', roughness: 0.8 }));
+  const whiteSteelMat = track(
+    new THREE.MeshStandardMaterial({ color: '#f7f9fc', roughness: 0.4, metalness: 0.18 }),
+  );
+  const barkMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#8c6f63',
+      emissive: new THREE.Color('#3d2c26'),
+      emissiveIntensity: 0.28,
+      roughness: 0.88,
+    }),
+  );
+  const darkWoodMat = track(new THREE.MeshStandardMaterial({ color: '#8c6143', roughness: 0.82 }));
 
   // --- Sweeping Ascending Cherry Blossom Hill Slope ("芸大坂") ---
   // 1. South flat approach (z = 16 to 24, y = 0)
-  const southFlat = new THREE.Mesh(track(new THREE.PlaneGeometry(15.2, 8.2)), roadMat);
+  const southFlat = new THREE.Mesh(track(new THREE.PlaneGeometry(15.2, 8.2)), roadFlatMat);
   southFlat.rotation.x = -Math.PI / 2;
   southFlat.position.set(0, 0, 20.0);
   southFlat.receiveShadow = true;
@@ -210,7 +224,7 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   floorMeshes.push(slopeMesh);
 
   // 3. North crest University Gate Plaza (z = -16 -> -27, y = 3.2)
-  const plazaFloor = new THREE.Mesh(track(new THREE.PlaneGeometry(24.0, 12.0)), roadMat);
+  const plazaFloor = new THREE.Mesh(track(new THREE.PlaneGeometry(24.0, 12.0)), plazaMat);
   plazaFloor.rotation.x = -Math.PI / 2;
   plazaFloor.position.set(0, SAKURA_SLOPE.maxHeight, -21.8);
   plazaFloor.receiveShadow = true;
@@ -246,16 +260,16 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     root.add(curbWall);
   }
 
-  // --- 14 FEATHERY ANIME SAKURA TREES (InstancedMesh of real 5-petal blossom sprig clusters — airy & sunlit, zero balloons!) ---
-  const sprigTex = track(createSakuraSprigTexture());
-  const sprigGeo = track(new THREE.PlaneGeometry(2.15, 2.15));
+  // --- 14 棵通透蓬松的新海诚手绘樱花树冠（高清透明花簇 + 柔粉自发光，不再发灰发平）---
+  const sprigGeo = track(new THREE.PlaneGeometry(2.65, 2.65));
   const sprigMat = track(
     new THREE.MeshStandardMaterial({
       map: sprigTex,
-      alphaTest: 0.42,
-      emissive: new THREE.Color('#ffdbe9'),
-      emissiveIntensity: 0.28,
-      roughness: 0.92,
+      alphaTest: 0.28,
+      emissiveMap: sprigTex,
+      emissive: new THREE.Color('#ffe8f2'),
+      emissiveIntensity: 0.48,
+      roughness: 0.86,
       side: THREE.DoubleSide,
     }),
   );
@@ -471,7 +485,43 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   clockFace.position.set(0, crestY + 15.1, -28.18);
   root.add(clockFace);
 
-  // --- Characters from Bokutachi no Remake (Shinoaki, Nanako, Eiko) & Return Portal ---
+  // --- 沿樱花坂道点缀暖光石灯笼，打破长直坡单调感 ---
+  const lanternStoneMat = track(new THREE.MeshStandardMaterial({ color: '#ddd6cc', roughness: 0.82 }));
+  const lanternGlowMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#fff4cc',
+      emissive: new THREE.Color('#ffd37a'),
+      emissiveIntensity: 1.15,
+    }),
+  );
+  for (const lz of [13.5, 5.5, -2.5, -10.5]) {
+    for (const side of [-1, 1]) {
+      const lx = side * 6.8;
+      const ly = getSakuraFloorHeightAt(lx, lz);
+      const lg = new THREE.Group();
+      lg.position.set(lx, ly, lz);
+      const post = new THREE.Mesh(track(new THREE.BoxGeometry(0.28, 1.4, 0.28)), lanternStoneMat);
+      post.position.y = 0.7;
+      post.castShadow = true;
+      lg.add(post);
+      const lamp = new THREE.Mesh(track(new THREE.BoxGeometry(0.38, 0.36, 0.38)), lanternGlowMat);
+      lamp.position.y = 1.56;
+      lg.add(lamp);
+      const cap = new THREE.Mesh(track(new THREE.ConeGeometry(0.42, 0.28, 4)), lanternStoneMat);
+      cap.position.y = 1.88;
+      cap.rotation.y = Math.PI / 4;
+      lg.add(cap);
+      root.add(lg);
+    }
+  }
+
+  // --- 重制人生角色（统一高精动漫精灵：Shinoaki、Nanako、Eiko）+ 作品布告栏 + 双界传送水晶 ---
+  const sakuraNpcMap: Record<string, { url: string; emote: string }> = {
+    'remake-shinoaki': { url: './art/npc-shinoaki.png?v=6', emote: '✎ Hi!' },
+    'remake-nanako': { url: './art/npc-nanako.png?v=6', emote: '♪ Hey!' },
+    'remake-eiko': { url: './art/npc-eiko.png?v=6', emote: '✦' },
+  };
+
   for (const exhibit of SAKURA_EXHIBITS) {
     const floorY = getSakuraFloorHeightAt(exhibit.x, exhibit.z);
     const group = new THREE.Group();
@@ -499,7 +549,11 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     ringMesh.position.y = 0.04;
     group.add(ringMesh);
 
-    if (exhibit.id === 'portal-to-palace') {
+    if (
+      exhibit.id === 'portal-to-palace' ||
+      exhibit.id === 'portal-to-church' ||
+      exhibit.id === 'remake-showcase-board'
+    ) {
       const orbMesh = new THREE.Mesh(
         track(new THREE.OctahedronGeometry(0.32, 0)),
         track(
@@ -512,13 +566,13 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
         ),
       );
       orbMesh.scale.set(0.8, 1.45, 0.8);
-      orbMesh.position.y = 1.25;
+      orbMesh.position.y = exhibit.id === 'remake-showcase-board' ? 2.55 : 1.25;
       orbMesh.userData.exhibitId = exhibit.id;
       group.add(orbMesh);
       clickableExhibits.push(orbMesh);
 
       const signMesh = new THREE.Mesh(
-        track(new THREE.PlaneGeometry(2.1, 0.4)),
+        track(new THREE.PlaneGeometry(2.15, 0.4)),
         track(
           new THREE.MeshBasicMaterial({
             map: track(createLabelTexture(exhibit.title, exhibit.accentHex)),
@@ -527,7 +581,7 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
           }),
         ),
       );
-      signMesh.position.y = 2.05;
+      signMesh.position.y = exhibit.id === 'remake-showcase-board' ? 3.25 : 2.05;
       signMesh.userData.exhibitId = exhibit.id;
       group.add(signMesh);
       clickableExhibits.push(signMesh);
@@ -537,7 +591,8 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
         mesh: orbMesh,
         ringMesh,
         ringMat,
-        baseY: 1.25,
+        baseY: orbMesh.position.y,
+        isNpc: false,
       });
       continue;
     }
@@ -557,27 +612,24 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     shadowMesh.position.y = 0.035;
     group.add(shadowMesh);
 
-    const who =
-      exhibit.id === 'remake-shinoaki'
-        ? 'shinoaki'
-        : exhibit.id === 'remake-nanako'
-          ? 'nanako'
-          : 'eiko';
-    const sheetTex = track(createRemakeCharacterSheet(who));
-    sheetTex.repeat.set(0.5, 1);
+    const npcMeta = sakuraNpcMap[exhibit.id] ?? { url: './art/npc-shinoaki.png?v=6', emote: '✦' };
+    const charTex = track(loadAnimeNpcTexture(texLoader, npcMeta.url));
 
     const charMesh = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(2.42, 2.42)),
+      track(new THREE.PlaneGeometry(2.46, 2.46)),
       track(
         new THREE.MeshStandardMaterial({
-          map: sheetTex,
-          alphaTest: 0.45,
-          roughness: 0.86,
+          map: charTex,
+          emissiveMap: charTex,
+          emissive: new THREE.Color('#fff9f6'),
+          emissiveIntensity: 0.34,
+          alphaTest: 0.4,
+          roughness: 0.8,
           side: THREE.DoubleSide,
         }),
       ),
     );
-    charMesh.position.y = 1.2;
+    charMesh.position.y = 1.22;
     charMesh.rotation.x = -0.1;
     charMesh.castShadow = true;
     charMesh.receiveShadow = true;
@@ -587,7 +639,7 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     clickableExhibits.push(charMesh);
 
     const tagMesh = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(1.65, 0.32)),
+      track(new THREE.PlaneGeometry(1.98, 0.37)),
       track(
         new THREE.MeshBasicMaterial({
           map: track(createLabelTexture(exhibit.title, exhibit.accentHex)),
@@ -596,18 +648,33 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
         }),
       ),
     );
-    tagMesh.position.y = 2.68;
+    tagMesh.position.y = 2.74;
     tagMesh.userData.exhibitId = exhibit.id;
     group.add(tagMesh);
     clickableExhibits.push(tagMesh);
+
+    const bubbleMat = track(
+      new THREE.MeshBasicMaterial({
+        map: track(createNpcEmoteBubbleTexture(npcMeta.emote, exhibit.accentHex)),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      }),
+    );
+    const bubbleMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(1.12, 0.78)), bubbleMat);
+    bubbleMesh.position.set(0.62, 3.28, 0.12);
+    group.add(bubbleMesh);
 
     animatedExhibits.push({
       exhibit,
       mesh: charMesh,
       ringMesh,
       ringMat,
-      baseY: 1.18,
-      sheetTex,
+      baseY: 1.22,
+      isNpc: true,
+      bubbleMesh,
+      bubbleMat,
+      facingSign: 1,
     });
   }
 
@@ -651,6 +718,8 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     elapsed: number,
     nearestExhibitId: string | null,
     _discoveredIds: ReadonlySet<string>,
+    playerPos?: THREE.Vector3,
+    hoveredExhibitId?: string | null,
   ): void => {
     // Gentle spring breeze swaying the sakura blossom canopies
     for (const c of blossomCanopies) {
@@ -667,17 +736,32 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
 
     for (const item of animatedExhibits) {
       const isNear = item.exhibit.id === nearestExhibitId;
-      if (item.sheetTex) {
-        item.sheetTex.offset.x = (Math.floor(elapsed * 1.7 + item.exhibit.x) % 2) * 0.5;
+      const isHover = item.exhibit.id === hoveredExhibitId;
+      if (item.isNpc) {
+        const breath = Math.sin(elapsed * 2.3 + item.exhibit.x);
+        item.mesh.position.y = item.baseY + breath * 0.025;
+        const dist = playerPos
+          ? Math.hypot(playerPos.x - item.exhibit.x, playerPos.z - item.exhibit.z)
+          : 99;
+        const desiredSign = playerPos && dist < 6.8 ? (playerPos.x < item.exhibit.x ? -1 : 1) : 1;
+        item.facingSign = (item.facingSign ?? 1) + (desiredSign - (item.facingSign ?? 1)) * Math.min(1, dt * 7);
+        const sx = (item.facingSign >= 0 ? 1 : -1) * (1 - breath * 0.01);
+        item.mesh.scale.set(sx, 1 + breath * 0.015, 1);
+
+        if (item.bubbleMesh && item.bubbleMat) {
+          const showBubble = dist < 5.8 || isNear || isHover;
+          item.bubbleMat.opacity += ((showBubble ? 0.95 : 0) - item.bubbleMat.opacity) * Math.min(1, dt * 7);
+          item.bubbleMesh.position.y = 3.26 + Math.sin(elapsed * 3.0 + item.exhibit.z) * 0.07;
+        }
       } else {
-        item.mesh.rotation.y = elapsed * 1.2;
+        item.mesh.rotation.y = elapsed * (isNear || isHover ? 2.0 : 1.2);
         item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.1) * 0.12;
       }
 
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isNear ? 5.5 : 2.2) + item.exhibit.x);
-      // 平时隐藏角色脚底发光圈，仅走近可对话时柔和浮现，保持真实场景融入感
-      item.ringMat.opacity = isNear ? 0.58 + pulse * 0.22 : item.sheetTex ? 0 : 0.28 + pulse * 0.12;
-      const rs = isNear ? 1.08 + pulse * 0.06 : 1.0;
+      const activeGlow = isNear || isHover;
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (activeGlow ? 5.5 : 2.2) + item.exhibit.x);
+      item.ringMat.opacity = activeGlow ? 0.65 + pulse * 0.22 : item.isNpc ? 0 : 0.32 + pulse * 0.12;
+      const rs = activeGlow ? 1.1 + pulse * 0.06 : 1.0;
       item.ringMesh.scale.set(rs, rs, 1);
     }
 

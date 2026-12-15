@@ -60,7 +60,7 @@ export const PALACE_BOUNDS = {
   maxZ: 17.2,
 } as const;
 
-export const PLAYER_SPAWN: Vec2 = { x: 0, z: 14.2 };
+export const PLAYER_SPAWN: Vec2 = { x: 0, z: 14.8 };
 
 export const DAIS_SPEC = {
   startZ: -12.4,
@@ -71,36 +71,33 @@ export const DAIS_SPEC = {
 
 export const FOUNTAIN_SPEC = {
   x: 0,
-  z: 3.0,
-  halfSize: 2.35,
+  z: 2.2,
+  halfSize: 2.25,
 } as const;
 
+// 立柱外移到外缘环廊（±12.8），彻底释放中庭视野，不再遮挡半环项目展台
 export const PILLARS: PillarSpec[] = [
-  { x: -6.4, z: 10.0, radius: 0.68 },
-  { x: 6.4, z: 10.0, radius: 0.68 },
-  { x: -6.4, z: 3.0, radius: 0.68 },
-  { x: 6.4, z: 3.0, radius: 0.68 },
-  { x: -6.4, z: -4.0, radius: 0.68 },
-  { x: 6.4, z: -4.0, radius: 0.68 },
-  { x: -6.4, z: -11.0, radius: 0.68 },
-  { x: 6.4, z: -11.0, radius: 0.68 },
+  { x: -12.8, z: 10.2, radius: 0.65 },
+  { x: 12.8, z: 10.2, radius: 0.65 },
+  { x: -12.8, z: 3.0, radius: 0.65 },
+  { x: 12.8, z: 3.0, radius: 0.65 },
+  { x: -12.8, z: -4.2, radius: 0.65 },
+  { x: 12.8, z: -4.2, radius: 0.65 },
+  { x: -12.8, z: -11.0, radius: 0.65 },
+  { x: 12.8, z: -11.0, radius: 0.65 },
 ];
 
 export const TORCHES: TorchSpec[] = [
-  // Entrance flanking braziers
-  { x: -4.2, y: 2.5, z: 17.3, wall: 'south' },
-  { x: 4.2, y: 2.5, z: 17.3, wall: 'south' },
-  // West gallery wall torches
+  { x: -4.6, y: 2.5, z: 17.3, wall: 'south' },
+  { x: 4.6, y: 2.5, z: 17.3, wall: 'south' },
   { x: -15.4, y: 3.1, z: 9.5, wall: 'west' },
   { x: -15.4, y: 3.1, z: 3.5, wall: 'west' },
   { x: -15.4, y: 3.1, z: -2.5, wall: 'west' },
   { x: -15.4, y: 3.1, z: -8.5, wall: 'west' },
-  // East gallery wall torches
   { x: 15.4, y: 3.1, z: 9.5, wall: 'east' },
   { x: 15.4, y: 3.1, z: 3.5, wall: 'east' },
   { x: 15.4, y: 3.1, z: -2.5, wall: 'east' },
   { x: 15.4, y: 3.1, z: -8.5, wall: 'east' },
-  // North throne sanctuary torches
   { x: -5.4, y: 3.5, z: -22.9, wall: 'north' },
   { x: 5.4, y: 3.5, z: -22.9, wall: 'north' },
 ];
@@ -108,49 +105,50 @@ export const TORCHES: TorchSpec[] = [
 export const PALACE_ZONES: PalaceZone[] = [
   {
     id: 'royal-dais',
-    name: 'Royal Dais',
+    name: 'Starlight Terrace',
     subtitle: "Creator's Sanctuary",
     bounds: { minX: -7.5, maxX: 7.5, minZ: -23.5, maxZ: -12.6 },
   },
   {
     id: 'arcane-library',
-    name: 'Arcane Library',
+    name: 'Astral Library',
     subtitle: 'Skills & Tech Mastery',
     bounds: { minX: -16.0, maxX: -7.5, minZ: -20.0, maxZ: -9.5 },
   },
   {
     id: 'crystal-waystone',
-    name: 'Crystal Waystone',
+    name: 'Sky Waystone',
     subtitle: 'Contact & Portal',
     bounds: { minX: 7.5, maxX: 16.0, minZ: -20.0, maxZ: -9.5 },
   },
   {
     id: 'west-gallery',
-    name: 'West Gallery',
-    subtitle: 'Hall of Creations',
-    bounds: { minX: -16.0, maxX: -6.8, minZ: -9.5, maxZ: 10.5 },
+    name: 'West Promenade',
+    subtitle: 'Arc of Creations',
+    bounds: { minX: -16.0, maxX: -5.4, minZ: -9.5, maxZ: 10.5 },
   },
   {
     id: 'east-hall',
-    name: 'East Hall',
+    name: 'East Promenade',
     subtitle: 'Wing of Engineering',
-    bounds: { minX: 6.8, maxX: 16.0, minZ: -9.5, maxZ: 10.5 },
+    bounds: { minX: 5.4, maxX: 16.0, minZ: -9.5, maxZ: 10.5 },
   },
   {
     id: 'crystal-atrium',
-    name: 'Crystal Atrium',
-    subtitle: 'Heart of the Palace',
-    bounds: { minX: -6.8, maxX: 6.8, minZ: -12.6, maxZ: 10.5 },
+    name: 'Azur Fountain Plaza',
+    subtitle: 'Heart of Starlight Sanctuary',
+    bounds: { minX: -5.4, maxX: 5.4, minZ: -12.6, maxZ: 10.5 },
   },
   {
     id: 'entrance-vestibule',
-    name: 'Entrance Vestibule',
-    subtitle: 'Grand Threshold',
+    name: 'Sunlit Threshold',
+    subtitle: 'Starfield Entrance & Portals',
     bounds: { minX: -16.0, maxX: 16.0, minZ: 10.5, maxZ: 18.5 },
   },
 ];
 
 function buildExhibits(): PalaceExhibit[] {
+  // 围绕中庭喷泉呈开放式半弧错落排布，进门第一眼即可纵览全部 6 座项目星晶神龛
   const projectSlots: Array<{
     x: number;
     z: number;
@@ -159,12 +157,12 @@ function buildExhibits(): PalaceExhibit[] {
     zoneName: string;
     tapestryWall: 'west' | 'east';
   }> = [
-    { x: -11.8, z: 6.4, teleportX: -9.3, teleportZ: 6.4, zoneName: 'West Gallery', tapestryWall: 'west' },
-    { x: -11.8, z: 0.4, teleportX: -9.3, teleportZ: 0.4, zoneName: 'West Gallery', tapestryWall: 'west' },
-    { x: -11.8, z: -5.6, teleportX: -9.3, teleportZ: -5.6, zoneName: 'West Gallery', tapestryWall: 'west' },
-    { x: 11.8, z: 6.4, teleportX: 9.3, teleportZ: 6.4, zoneName: 'East Hall', tapestryWall: 'east' },
-    { x: 11.8, z: 0.4, teleportX: 9.3, teleportZ: 0.4, zoneName: 'East Hall', tapestryWall: 'east' },
-    { x: 11.8, z: -5.6, teleportX: 9.3, teleportZ: -5.6, zoneName: 'East Hall', tapestryWall: 'east' },
+    { x: -7.4, z: 7.2, teleportX: -5.1, teleportZ: 7.2, zoneName: 'West Promenade', tapestryWall: 'west' },
+    { x: -9.2, z: 1.4, teleportX: -6.8, teleportZ: 1.4, zoneName: 'West Promenade', tapestryWall: 'west' },
+    { x: -7.6, z: -4.8, teleportX: -5.3, teleportZ: -4.8, zoneName: 'West Promenade', tapestryWall: 'west' },
+    { x: 7.4, z: 7.2, teleportX: 5.1, teleportZ: 7.2, zoneName: 'East Promenade', tapestryWall: 'east' },
+    { x: 9.2, z: 1.4, teleportX: 6.8, teleportZ: 1.4, zoneName: 'East Promenade', tapestryWall: 'east' },
+    { x: 7.6, z: -4.8, teleportX: 5.3, teleportZ: -4.8, zoneName: 'East Promenade', tapestryWall: 'east' },
   ];
 
   const exhibits: PalaceExhibit[] = [
@@ -173,27 +171,41 @@ function buildExhibits(): PalaceExhibit[] {
       kind: 'npc',
       title: PORTFOLIO_DATA.archivistDialogue.speaker,
       subtitle: PORTFOLIO_DATA.archivistDialogue.title,
-      zoneName: 'Entrance Vestibule',
-      x: -3.2,
-      z: 12.2,
+      zoneName: 'Sunlit Threshold',
+      x: -2.6,
+      z: 10.8,
       interactRadius: 2.6,
-      teleportX: -1.2,
-      teleportZ: 13.0,
-      accentHex: '#ffd86b',
+      teleportX: -0.9,
+      teleportZ: 12.1,
+      accentHex: '#48c6ff',
       icon: 'quill',
     },
     {
       id: 'portal-to-church',
       kind: 'contact',
       title: 'Sector 5 Church',
-      subtitle: 'FF7 Chill Sanctuary Portal',
-      zoneName: 'Entrance Vestibule',
-      x: 3.4,
-      z: 12.2,
-      interactRadius: 2.6,
-      teleportX: 1.4,
-      teleportZ: 13.0,
+      subtitle: 'FF7 Sunlit Sanctuary Portal',
+      zoneName: 'Sunlit Threshold',
+      x: -6.8,
+      z: 12.6,
+      interactRadius: 2.5,
+      teleportX: -4.8,
+      teleportZ: 12.8,
       accentHex: '#52e5a8',
+      icon: 'waystone',
+    },
+    {
+      id: 'portal-to-sakura',
+      kind: 'contact',
+      title: 'Sakura Campus Hill',
+      subtitle: 'Spring Blossom Walkway Portal',
+      zoneName: 'Sunlit Threshold',
+      x: 6.8,
+      z: 12.6,
+      interactRadius: 2.5,
+      teleportX: 4.8,
+      teleportZ: 12.8,
+      accentHex: '#ff8ec2',
       icon: 'waystone',
     },
   ];
@@ -225,29 +237,29 @@ function buildExhibits(): PalaceExhibit[] {
     {
       id: 'arcane-library-skills',
       kind: 'skills',
-      title: 'Arcane Grimoire',
+      title: 'Astral Grimoire',
       subtitle: 'Skills, Jobs & Tech Mastery',
-      zoneName: 'Arcane Library',
-      x: -11.8,
+      zoneName: 'Astral Library',
+      x: -11.4,
       z: -13.6,
       interactRadius: 2.8,
-      teleportX: -11.8,
+      teleportX: -11.4,
       teleportZ: -11.1,
-      accentHex: '#c07bff',
+      accentHex: '#b482ff',
       icon: 'grimoire',
     },
     {
       id: 'crystal-waystone-contact',
       kind: 'contact',
-      title: 'Crystal Waystone',
+      title: 'Sky Waystone',
       subtitle: 'Contact, Links & Summon',
-      zoneName: 'Crystal Waystone',
-      x: 11.8,
+      zoneName: 'Sky Waystone',
+      x: 11.4,
       z: -13.6,
       interactRadius: 2.8,
-      teleportX: 11.8,
+      teleportX: 11.4,
       teleportZ: -11.1,
-      accentHex: '#48c6ff',
+      accentHex: '#38bdf8',
       icon: 'waystone',
     },
     {
@@ -255,7 +267,7 @@ function buildExhibits(): PalaceExhibit[] {
       kind: 'about',
       title: 'Creator Chronicle',
       subtitle: `About ${PORTFOLIO_DATA.owner.name}`,
-      zoneName: 'Royal Dais',
+      zoneName: 'Starlight Terrace',
       x: 0,
       z: -19.2,
       interactRadius: 3.1,
@@ -273,7 +285,6 @@ export const PALACE_EXHIBITS: PalaceExhibit[] = buildExhibits();
 
 function buildColliders(): AABB[] {
   const colliders: AABB[] = [
-    // Central fountain basin
     {
       minX: FOUNTAIN_SPEC.x - FOUNTAIN_SPEC.halfSize,
       maxX: FOUNTAIN_SPEC.x + FOUNTAIN_SPEC.halfSize,
@@ -281,7 +292,6 @@ function buildColliders(): AABB[] {
       maxZ: FOUNTAIN_SPEC.z + FOUNTAIN_SPEC.halfSize,
       label: 'fountain',
     },
-    // Dais side balustrades so players ascend via the central staircase
     {
       minX: -7.6,
       maxX: -DAIS_SPEC.stairHalfWidth,
@@ -296,7 +306,6 @@ function buildColliders(): AABB[] {
       maxZ: DAIS_SPEC.startZ + 0.35,
       label: 'dais-east-balustrade',
     },
-    // Separation walls between dais and side alcoves
     {
       minX: -7.75,
       maxX: -7.15,
@@ -311,7 +320,6 @@ function buildColliders(): AABB[] {
       maxZ: -14.2,
       label: 'dais-east-wall',
     },
-    // Alcove back bookshelves / monuments
     {
       minX: -15.8,
       maxX: -7.8,
@@ -328,7 +336,6 @@ function buildColliders(): AABB[] {
     },
   ];
 
-  // Pillars
   for (const pillar of PILLARS) {
     colliders.push({
       minX: pillar.x - pillar.radius,
@@ -339,9 +346,8 @@ function buildColliders(): AABB[] {
     });
   }
 
-  // Exhibit pedestals & NPC body
   for (const exhibit of PALACE_EXHIBITS) {
-    const half = exhibit.kind === 'npc' ? 0.55 : exhibit.kind === 'about' ? 1.35 : 0.92;
+    const half = exhibit.kind === 'npc' ? 0.55 : exhibit.kind === 'about' ? 1.35 : 0.9;
     colliders.push({
       minX: exhibit.x - half,
       maxX: exhibit.x + half,
@@ -378,8 +384,8 @@ export function getZoneAt(x: number, z: number): PalaceZone {
   }
   return PALACE_ZONES[PALACE_ZONES.length - 1] ?? {
     id: 'palace',
-    name: 'Grand Palace',
-    subtitle: 'Palace of Resonance',
+    name: 'Starlight Plaza',
+    subtitle: 'Azur Starfield Sanctuary',
     bounds: { minX: -20, maxX: 20, minZ: -25, maxZ: 20 },
   };
 }
@@ -409,7 +415,6 @@ export function resolveCircleAABBs(
           rx += (dx / dist) * overlap;
           rz += (dz / dist) * overlap;
         } else {
-          // 圆心落入盒子内部时，沿最短穿透轴推出
           const penLeft = Math.abs(rx - box.minX);
           const penRight = Math.abs(box.maxX - rx);
           const penTop = Math.abs(rz - box.minZ);
@@ -459,8 +464,8 @@ export function findNearestExhibit(
 
 export const PALACE_REALM: RealmDefinition = {
   id: 'palace',
-  name: 'Grand Palace',
-  mapTitle: 'CITADEL MAP',
+  name: 'Starlight Plaza',
+  mapTitle: 'STARFIELD MAP',
   spawn: PLAYER_SPAWN,
   bounds: PALACE_BOUNDS,
   colliders: PALACE_COLLIDERS,
@@ -472,7 +477,7 @@ export const PALACE_REALM: RealmDefinition = {
   minimapFeature: {
     x: FOUNTAIN_SPEC.x,
     z: FOUNTAIN_SPEC.z,
-    color: '#28b3cc',
+    color: '#38bdf8',
     halfSize: 7,
   },
 };

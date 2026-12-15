@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import {
-  createChurchFloorTextures,
-  createChurchWallTextures,
-  createDistressedWoodTexture,
-  createFF7CharacterSheet,
+  createNpcEmoteBubbleTexture,
+  createUnifiedWorldTagTexture,
+  loadAnimeNpcTexture,
+  loadEnvTexture,
+} from '../art/npcBubble';
+import {
   createFlowerbedSoilTexture,
   createIvyVineTexture,
-  createSacredWindowTexture,
   createTatteredBannerTexture,
-  createYellowLilyClusterTexture,
 } from '../art/churchTextures';
 import { createShadowBlobTexture } from '../art/pixelTextures';
 import {
@@ -28,31 +28,14 @@ interface AnimatedChurchExhibit {
   ringMesh: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
   baseY: number;
-  sheetTex?: THREE.CanvasTexture;
+  isNpc: boolean;
+  bubbleMesh?: THREE.Mesh;
+  bubbleMat?: THREE.MeshBasicMaterial;
+  facingSign?: number;
 }
 
 function createChurchSignTexture(title: string, accentHex: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 72;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, 384, 72);
-    ctx.fillStyle = 'rgba(26, 22, 18, 0.78)';
-    ctx.fillRect(16, 12, 352, 48);
-    ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(16, 12, 352, 48);
-    ctx.fillStyle = '#fffaf0';
-    ctx.font = '700 24px Cinzel, Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(title, 192, 36);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  return createUnifiedWorldTagTexture(title, accentHex, 'church');
 }
 
 function createArchFrameGeo(
@@ -64,21 +47,36 @@ function createArchFrameGeo(
   sillY = 0,
 ): THREE.ExtrudeGeometry {
   const hw = w / 2;
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw, 0);
-  shape.lineTo(hw, 0);
-  shape.lineTo(hw, h);
-  shape.lineTo(-hw, h);
-  shape.closePath();
-
   const ohw = openW / 2;
-  const hole = new THREE.Path();
-  hole.moveTo(-ohw, sillY);
-  hole.lineTo(-ohw, sillY + (openH - sillY) * 0.65);
-  hole.absarc(0, sillY + (openH - sillY) * 0.65, ohw, Math.PI, 0, true);
-  hole.lineTo(ohw, sillY);
-  hole.closePath();
-  shape.holes.push(hole);
+  const springY = sillY + (openH - sillY) * 0.65;
+  const shape = new THREE.Shape();
+
+  // 落地拱门必须直接画成倒 U 单轮廓；若用 hole 且底边与 y=0 共线，ExtrudeGeometry 会在地面生成共面薄片导致 Z-fighting 闪烁
+  if (sillY <= 0.001) {
+    shape.moveTo(-hw, 0);
+    shape.lineTo(-hw, h);
+    shape.lineTo(hw, h);
+    shape.lineTo(hw, 0);
+    shape.lineTo(ohw, 0);
+    shape.lineTo(ohw, springY);
+    shape.absarc(0, springY, ohw, 0, Math.PI, false);
+    shape.lineTo(-ohw, 0);
+    shape.closePath();
+  } else {
+    shape.moveTo(-hw, 0);
+    shape.lineTo(hw, 0);
+    shape.lineTo(hw, h);
+    shape.lineTo(-hw, h);
+    shape.closePath();
+
+    const hole = new THREE.Path();
+    hole.moveTo(-ohw, sillY);
+    hole.lineTo(-ohw, springY);
+    hole.absarc(0, springY, ohw, Math.PI, 0, true);
+    hole.lineTo(ohw, sillY);
+    hole.closePath();
+    shape.holes.push(hole);
+  }
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: d,
@@ -139,13 +137,12 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   );
   root.add(skyDome);
 
-  // --- FF7 Remake Warm Amber-Gold Side-Window Sunlight + Soft Umber Ambient ---
-  const hemiLight = new THREE.HemisphereLight('#ffe9bf', '#544435', 1.35);
+  // --- 柔和明亮的午后金光教堂主照明（告别压抑死黑，让动漫角色与圣洁花田清晰通透）---
+  const hemiLight = new THREE.HemisphereLight('#fff4d8', '#9c8264', 1.9);
   root.add(hemiLight);
 
-  // Slanting golden-hour sun pouring in from the tall double-tiered East windows!
-  const sunsetSideSun = new THREE.DirectionalLight('#ffdb96', 2.65);
-  sunsetSideSun.position.set(24, 22, 4);
+  const sunsetSideSun = new THREE.DirectionalLight('#ffe4ab', 2.75);
+  sunsetSideSun.position.set(24, 22, 6);
   sunsetSideSun.castShadow = true;
   sunsetSideSun.shadow.mapSize.set(2048, 2048);
   sunsetSideSun.shadow.camera.near = 2;
@@ -158,79 +155,89 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   root.add(sunsetSideSun);
   shadowLights.push(sunsetSideSun);
 
-  const warmBounce = new THREE.DirectionalLight('#c4a87e', 0.75);
-  warmBounce.position.set(-18, 12, -16);
+  const warmBounce = new THREE.DirectionalLight('#ffe5c0', 1.25);
+  warmBounce.position.set(-16, 14, 14);
   root.add(warmBounce);
 
-  // Warm sacred sunlight pool right on the yellow-and-white flowerbed
-  const flowerSunLight = new THREE.PointLight('#ffdf85', 7.2, 18, 1.5);
-  flowerSunLight.position.set(FLOWERBED_SPEC.x, 4.4, FLOWERBED_SPEC.z);
+  // 洒在艾丽丝百合花田与北侧角色周围的温暖天窗圣光
+  const flowerSunLight = new THREE.PointLight('#ffe79e', 9.5, 24, 1.35);
+  flowerSunLight.position.set(FLOWERBED_SPEC.x, 5.2, FLOWERBED_SPEC.z);
   root.add(flowerSunLight);
 
-  // --- Procedural Textures (Weathered Wooden Floorboards, Sepia Stone, Mixed Yellow/White Lilies) ---
-  const floorSet = createChurchFloorTextures(10, 14);
-  track(floorSet.map);
-  track(floorSet.bumpMap);
+  const naveFillLight = new THREE.PointLight('#fff0d1', 5.5, 26, 1.4);
+  naveFillLight.position.set(0, 6.5, -10.0);
+  root.add(naveFillLight);
 
-  const wallSet = createChurchWallTextures(8, 2);
-  track(wallSet.map);
-  track(wallSet.bumpMap);
+  // --- 高清动漫手绘无缝教堂环境贴图（替换 64/128px 像素块与纯色白模）---
+  const texLoader = new THREE.TextureLoader();
+  const floorMap = track(loadEnvTexture(texLoader, './art/env/church-floor.jpg', 4.5, 6.5));
+  const wallArchMap = track(loadEnvTexture(texLoader, './art/env/church-wall.jpg', 0.14, 0.14));
+  const wallBoxMap = track(loadEnvTexture(texLoader, './art/env/church-wall.jpg', 2.2, 1.5));
+  const colStoneMap = track(loadEnvTexture(texLoader, './art/env/church-wall.jpg', 1.2, 3.0));
+  const woodPlankMap = track(loadEnvTexture(texLoader, './art/env/church-floor.jpg', 1.8, 1.0));
+  const sacredWinTex = track(loadEnvTexture(texLoader, './art/env/church-window.jpg', 1, 1));
+  const lilyTex = track(loadAnimeNpcTexture(texLoader, './art/env/church-lilies.png'));
 
-  const darkWoodTex = track(createDistressedWoodTexture(2, 1));
-  const beamWoodTex = track(createDistressedWoodTexture(5, 1));
-  const sacredWinTex = track(createSacredWindowTexture());
   const soilTex = track(createFlowerbedSoilTexture());
-  const lilyTex = track(createYellowLilyClusterTexture());
   const ivyTex = track(createIvyVineTexture());
   const bannerTex = track(createTatteredBannerTexture());
   const shadowBlobTex = track(createShadowBlobTexture());
 
+  // 拱门、墙体与柱子全部使用温暖手绘灰泥石砖贴图，彻底告别纯色几何素模
   const stoneMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#a89982',
-      roughness: 0.84,
-      metalness: 0.04,
+      map: wallArchMap,
+      color: '#f2e8d5',
+      roughness: 0.78,
+      metalness: 0.03,
+    }),
+  );
+  const colStoneMat = track(
+    new THREE.MeshStandardMaterial({
+      map: colStoneMap,
+      color: '#efe4cf',
+      roughness: 0.78,
+      metalness: 0.03,
     }),
   );
   const woodMat = track(
     new THREE.MeshStandardMaterial({
-      map: darkWoodTex,
-      color: '#6b4f3a',
-      roughness: 0.84,
+      map: woodPlankMap,
+      color: '#a87f5a',
+      roughness: 0.76,
     }),
   );
   const splinterWoodMat = track(
     new THREE.MeshStandardMaterial({
-      map: darkWoodTex,
-      color: '#523b2a',
-      roughness: 0.9,
+      map: woodPlankMap,
+      color: '#825f40',
+      roughness: 0.84,
     }),
   );
   const beamMat = track(
     new THREE.MeshStandardMaterial({
-      map: beamWoodTex,
-      color: '#573f2d',
-      roughness: 0.88,
+      map: woodPlankMap,
+      color: '#7a593d',
+      roughness: 0.82,
     }),
   );
   const ironMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#2b2623',
-      roughness: 0.65,
-      metalness: 0.72,
+      color: '#3b3530',
+      roughness: 0.58,
+      metalness: 0.65,
     }),
   );
 
-  // --- AGED DARK WOODEN FLOORBOARDS (Authentic FF7 Remake Church Floor — ZERO stone tiles!) ---
+  // --- 温暖手绘蜂蜜橡木教堂地板 ---
   const floorMesh = new THREE.Mesh(
     track(new THREE.PlaneGeometry(31, 44)),
     track(
       new THREE.MeshStandardMaterial({
-        map: floorSet.map,
-        bumpMap: floorSet.bumpMap,
-        bumpScale: 0.12,
-        roughness: 0.82,
-        metalness: 0.04,
+        map: floorMap,
+        color: '#e6cfa8',
+        roughness: 0.72,
+        metalness: 0.03,
       }),
     ),
   );
@@ -289,10 +296,16 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   northArchWall.receiveShadow = true;
   root.add(northArchWall);
 
-  // Warm recessed stone backing inside the north arch + iconic radial wooden spokes (exact ff7r_church_2.jpg motif!)
+  // Warm recessed stone backing inside the north arch + iconic radial wooden spokes
   const archBackPanel = new THREE.Mesh(
     track(new THREE.PlaneGeometry(9.2, 12.0)),
-    track(new THREE.MeshStandardMaterial({ color: '#c4b193', roughness: 0.86 })),
+    track(
+      new THREE.MeshStandardMaterial({
+        map: wallBoxMap,
+        color: '#e8d8bc',
+        roughness: 0.82,
+      }),
+    ),
   );
   archBackPanel.position.set(0, 6.4, -22.25);
   root.add(archBackPanel);
@@ -329,24 +342,24 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   const colBaseGeo = track(new THREE.BoxGeometry(1.5, 0.75, 1.5));
   const colCapGeo = track(new THREE.BoxGeometry(1.45, 0.45, 1.45));
   for (const p of CHURCH_PILLARS) {
-    const shaft = new THREE.Mesh(colGeo, stoneMat);
+    const shaft = new THREE.Mesh(colGeo, colStoneMat);
     shaft.position.set(p.x, 7.1, p.z);
     shaft.castShadow = true;
     shaft.receiveShadow = true;
     root.add(shaft);
     shadowCasters.push(shaft);
 
-    const base = new THREE.Mesh(colBaseGeo, stoneMat);
+    const base = new THREE.Mesh(colBaseGeo, colStoneMat);
     base.position.set(p.x, 0.375, p.z);
     root.add(base);
 
-    const cap = new THREE.Mesh(colCapGeo, stoneMat);
+    const cap = new THREE.Mesh(colCapGeo, colStoneMat);
     cap.position.set(p.x, 14.0, p.z);
     root.add(cap);
   }
 
-  // Longitudinal tall semicircular stone nave arches connecting columns along left & right aisles
-  const naveBayArchGeo = track(createArchFrameGeo(7.5, 15.8, 0.85, 6.2, 13.2, 0));
+  // 纵向石柱间高拱（略收窄厚度与接缝避免与圆柱底座共面闪烁）
+  const naveBayArchGeo = track(createArchFrameGeo(7.46, 15.8, 0.78, 6.2, 13.2, 0));
   for (const sideX of [-8.2, 8.2]) {
     for (const midZ of [8.25, 0.75, -6.75]) {
       const bayArch = new THREE.Mesh(naveBayArchGeo, stoneMat);
@@ -365,7 +378,7 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   const windowGlassMat = track(
     new THREE.MeshBasicMaterial({
       map: sacredWinTex,
-      color: '#ffdf9e',
+      color: '#fff1d0',
       side: THREE.DoubleSide,
     }),
   );
@@ -421,11 +434,9 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   // Low weathered south doorway walls
   const plasterWallMat = track(
     new THREE.MeshStandardMaterial({
-      map: wallSet.map,
-      bumpMap: wallSet.bumpMap,
-      bumpScale: 0.08,
-      color: '#a8967c',
-      roughness: 0.88,
+      map: wallBoxMap,
+      color: '#e8dac2',
+      roughness: 0.82,
     }),
   );
   for (const side of [-1, 1]) {
@@ -518,33 +529,36 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     flowerbedGroup.add(splinter);
   }
 
-  // 115 lush mixed BRIGHT YELLOW & PURE WHITE FF7 lilies blooming organically across the crater!
+  // 48 簇高清动漫手绘黄白百合花丛（通透明亮，彻底告别锯齿像素黄块堆叠）
   const lilyMat = track(
     new THREE.MeshStandardMaterial({
       map: lilyTex,
-      alphaTest: 0.32,
-      emissive: new THREE.Color('#7a621c'),
-      emissiveIntensity: 0.36,
+      alphaTest: 0.25,
+      emissiveMap: lilyTex,
+      emissive: new THREE.Color('#fff2c4'),
+      emissiveIntensity: 0.32,
       roughness: 0.72,
       side: THREE.DoubleSide,
     }),
   );
-  const lilyGeo = track(new THREE.PlaneGeometry(1.25, 1.25));
-  for (let i = 0; i < 115; i++) {
-    const angle = i * 2.39996; // Golden-angle spiral fills the organic oval naturally with zero grid lines!
-    const rad = Math.sqrt((i + 0.5) / 115);
-    const fx = Math.cos(angle) * rad * 3.55;
-    const fz = Math.sin(angle) * rad * 2.85;
-    const scale = 0.75 + (i % 5) * 0.13;
+  const lilyGeo = track(new THREE.PlaneGeometry(1.75, 1.75));
+  const lilyCount = 48;
+  for (let i = 0; i < lilyCount; i++) {
+    const angle = i * 2.39996;
+    const rad = Math.sqrt((i + 0.5) / lilyCount);
+    const fx = Math.cos(angle) * rad * 3.45;
+    const fz = Math.sin(angle) * rad * 2.75;
+    const scale = 0.78 + (i % 4) * 0.14;
 
     const lilyMesh = new THREE.Mesh(lilyGeo, lilyMat);
-    lilyMesh.position.set(fx, scale * 0.52, fz);
+    lilyMesh.position.set(fx, scale * 0.62, fz);
     lilyMesh.scale.set(scale, scale, 1);
-    lilyMesh.rotation.y = ((i % 5) - 2) * 0.32;
+    lilyMesh.rotation.y = ((i % 5) - 2) * 0.28;
+    lilyMesh.rotation.x = -0.1;
     lilyMesh.userData.exhibitId = 'ff7-flowers';
     flowerbedGroup.add(lilyMesh);
     flowerMeshes.push({ mesh: lilyMesh, phase: i * 0.55 });
-    if (i % 7 === 0) {
+    if (i % 4 === 0) {
       clickableExhibits.push(lilyMesh);
     }
   }
@@ -605,14 +619,13 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     root.add(mesh);
   }
 
-  // --- FF7 Cast (Aerith, Cloud, Tifa, Zack) & Delicate Entrance Return Crystal ---
-  const texLoader = new THREE.TextureLoader();
-  const zackSheetTex = track(texLoader.load('./art/soldier-walk-sheet.png?v=5'));
-  zackSheetTex.magFilter = THREE.NearestFilter;
-  zackSheetTex.minFilter = THREE.LinearFilter;
-  zackSheetTex.colorSpace = THREE.SRGBColorSpace;
-  zackSheetTex.repeat.set(0.25, 0.25);
-  zackSheetTex.offset.set(0, 0.75);
+  // --- FF7 角色（统一高精动漫精灵：Aerith、Cloud、Tifa、独立 Zack）与双界传送水晶 ---
+  const npcSpriteUrl: Record<string, { url: string; emote: string }> = {
+    'ff7-aerith': { url: './art/npc-aerith.png?v=6', emote: '✿ Hi!' },
+    'ff7-cloud': { url: './art/npc-cloud.png?v=6', emote: '…' },
+    'ff7-tifa': { url: './art/npc-tifa.png?v=6', emote: '✦ Hey!' },
+    'ff7-zack': { url: './art/npc-zack.png?v=6', emote: '♪ Yo!' },
+  };
 
   for (const exhibit of CHURCH_EXHIBITS) {
     if (exhibit.id === 'ff7-flowers') {
@@ -638,7 +651,7 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     ringMesh.position.y = 0.035;
     group.add(ringMesh);
 
-    if (exhibit.id === 'portal-to-palace') {
+    if (exhibit.id === 'portal-to-palace' || exhibit.id === 'portal-to-sakura') {
       const orbMesh = new THREE.Mesh(
         track(new THREE.OctahedronGeometry(0.32, 0)),
         track(
@@ -657,7 +670,7 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
       clickableExhibits.push(orbMesh);
 
       const signMesh = new THREE.Mesh(
-        track(new THREE.PlaneGeometry(2.1, 0.4)),
+        track(new THREE.PlaneGeometry(2.15, 0.4)),
         track(
           new THREE.MeshBasicMaterial({
             map: track(createChurchSignTexture(exhibit.title, exhibit.accentHex)),
@@ -677,6 +690,7 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
         ringMesh,
         ringMat,
         baseY: 1.25,
+        isNpc: false,
       });
       continue;
     }
@@ -695,30 +709,24 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     shadowMesh.position.y = 0.03;
     group.add(shadowMesh);
 
-    let charTex: THREE.Texture;
-    let sheetTex: THREE.CanvasTexture | undefined;
-    if (exhibit.id === 'ff7-zack') {
-      charTex = zackSheetTex;
-    } else {
-      const who =
-        exhibit.id === 'ff7-aerith' ? 'aerith' : exhibit.id === 'ff7-cloud' ? 'cloud' : 'tifa';
-      sheetTex = track(createFF7CharacterSheet(who));
-      sheetTex.repeat.set(0.5, 1);
-      charTex = sheetTex;
-    }
+    const npcMeta = npcSpriteUrl[exhibit.id] ?? { url: './art/npc-aerith.png?v=6', emote: '✦' };
+    const charTex = track(loadAnimeNpcTexture(texLoader, npcMeta.url));
 
     const charMesh = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(2.46, 2.46)),
+      track(new THREE.PlaneGeometry(2.5, 2.5)),
       track(
         new THREE.MeshStandardMaterial({
           map: charTex,
-          alphaTest: 0.45,
-          roughness: 0.84,
+          emissiveMap: charTex,
+          emissive: new THREE.Color('#fff6e8'),
+          emissiveIntensity: 0.48,
+          alphaTest: 0.4,
+          roughness: 0.8,
           side: THREE.DoubleSide,
         }),
       ),
     );
-    charMesh.position.y = 1.2;
+    charMesh.position.y = 1.22;
     charMesh.rotation.x = -0.1;
     charMesh.castShadow = true;
     charMesh.receiveShadow = true;
@@ -728,7 +736,7 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     clickableExhibits.push(charMesh);
 
     const tagMesh = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(1.65, 0.32)),
+      track(new THREE.PlaneGeometry(1.98, 0.37)),
       track(
         new THREE.MeshBasicMaterial({
           map: track(createChurchSignTexture(exhibit.title, exhibit.accentHex)),
@@ -737,18 +745,33 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
         }),
       ),
     );
-    tagMesh.position.y = 2.7;
+    tagMesh.position.y = 2.75;
     tagMesh.userData.exhibitId = exhibit.id;
     group.add(tagMesh);
     clickableExhibits.push(tagMesh);
+
+    const bubbleMat = track(
+      new THREE.MeshBasicMaterial({
+        map: track(createNpcEmoteBubbleTexture(npcMeta.emote, exhibit.accentHex)),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      }),
+    );
+    const bubbleMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(1.12, 0.78)), bubbleMat);
+    bubbleMesh.position.set(0.62, 3.3, 0.12);
+    group.add(bubbleMesh);
 
     animatedExhibits.push({
       exhibit,
       mesh: charMesh,
       ringMesh,
       ringMat,
-      baseY: 1.18,
-      sheetTex,
+      baseY: 1.22,
+      isNpc: true,
+      bubbleMesh,
+      bubbleMat,
+      facingSign: 1,
     });
   }
 
@@ -791,6 +814,8 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     elapsed: number,
     nearestExhibitId: string | null,
     _discoveredIds: ReadonlySet<string>,
+    playerPos?: THREE.Vector3,
+    hoveredExhibitId?: string | null,
   ): void => {
     flowerSunLight.intensity = 7.0 + Math.sin(elapsed * 1.4) * 0.55;
 
@@ -800,20 +825,32 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
 
     for (const item of animatedExhibits) {
       const isNear = item.exhibit.id === nearestExhibitId;
-      if (item.sheetTex) {
-        item.sheetTex.offset.x = (Math.floor(elapsed * 1.7 + item.exhibit.x) % 2) * 0.5;
-      } else if (item.exhibit.id === 'portal-to-palace') {
-        item.mesh.rotation.y = elapsed * 1.2;
-        item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.1) * 0.12;
+      const isHover = item.exhibit.id === hoveredExhibitId;
+      if (item.isNpc) {
+        const breath = Math.sin(elapsed * 2.2 + item.exhibit.x);
+        item.mesh.position.y = item.baseY + breath * 0.025;
+        const dist = playerPos
+          ? Math.hypot(playerPos.x - item.exhibit.x, playerPos.z - item.exhibit.z)
+          : 99;
+        const desiredSign = playerPos && dist < 6.8 ? (playerPos.x < item.exhibit.x ? -1 : 1) : 1;
+        item.facingSign = (item.facingSign ?? 1) + (desiredSign - (item.facingSign ?? 1)) * Math.min(1, dt * 7);
+        const sx = (item.facingSign >= 0 ? 1 : -1) * (1 - breath * 0.01);
+        item.mesh.scale.set(sx, 1 + breath * 0.015, 1);
+
+        if (item.bubbleMesh && item.bubbleMat) {
+          const showBubble = dist < 5.8 || isNear || isHover;
+          item.bubbleMat.opacity += ((showBubble ? 0.95 : 0) - item.bubbleMat.opacity) * Math.min(1, dt * 7);
+          item.bubbleMesh.position.y = 3.28 + Math.sin(elapsed * 3.0 + item.exhibit.z) * 0.07;
+        }
       } else {
-        item.mesh.position.y = item.baseY + Math.sin(elapsed * 1.9) * 0.015;
+        item.mesh.rotation.y = elapsed * (isNear || isHover ? 2.0 : 1.2);
+        item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.1) * 0.12;
       }
 
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isNear ? 5.5 : 2.2) + item.exhibit.x);
-      // 平时隐藏角色脚底发光圈，仅走近可交互时柔和浮现
-      const isPortal = item.exhibit.id === 'portal-to-palace';
-      item.ringMat.opacity = isNear ? 0.58 + pulse * 0.22 : isPortal ? 0.28 + pulse * 0.12 : 0;
-      const rs = isNear ? 1.08 + pulse * 0.06 : 1.0;
+      const activeGlow = isNear || isHover;
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (activeGlow ? 5.5 : 2.2) + item.exhibit.x);
+      item.ringMat.opacity = activeGlow ? 0.65 + pulse * 0.22 : item.isNpc ? 0 : 0.32 + pulse * 0.12;
+      const rs = activeGlow ? 1.1 + pulse * 0.06 : 1.0;
       item.ringMesh.scale.set(rs, rs, 1);
     }
 

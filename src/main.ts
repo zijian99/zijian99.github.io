@@ -8,16 +8,18 @@ import {
   detectDefaultQuality,
   type GraphicsQuality,
 } from './world/HD2DRenderer';
+import { buildMeadowWorld } from './world/MeadowBuilder';
 import { buildPalaceWorld } from './world/PalaceBuilder';
 import { DEFAULT_HERO, PlayerController } from './world/PlayerController';
 import { buildSakuraWorld } from './world/SakuraBuilder';
 import { CHURCH_REALM } from './world/churchLayout';
+import { MEADOW_REALM } from './world/meadowLayout';
 import { PALACE_REALM, type PalaceExhibit } from './world/palaceLayout';
 import type { RealmDefinition, RealmId, RealmWorld } from './world/realmTypes';
 import { SAKURA_REALM } from './world/sakuraLayout';
 
 const QUALITY_CYCLE: readonly GraphicsQuality[] = ['high', 'medium', 'low'];
-const REALM_CYCLE: readonly RealmId[] = ['palace', 'church', 'sakura'];
+const REALM_CYCLE: readonly RealmId[] = ['palace', 'church', 'sakura', 'meadow'];
 
 function getRealmDefinition(id: RealmId): RealmDefinition {
   if (id === 'church') {
@@ -25,6 +27,9 @@ function getRealmDefinition(id: RealmId): RealmDefinition {
   }
   if (id === 'sakura') {
     return SAKURA_REALM;
+  }
+  if (id === 'meadow') {
+    return MEADOW_REALM;
   }
   return PALACE_REALM;
 }
@@ -35,6 +40,9 @@ function buildRealmWorld(id: RealmId, scene: THREE.Scene): RealmWorld {
   }
   if (id === 'sakura') {
     return buildSakuraWorld(scene);
+  }
+  if (id === 'meadow') {
+    return buildMeadowWorld(scene);
   }
   return buildPalaceWorld(scene);
 }
@@ -55,7 +63,16 @@ function bootstrap(): void {
   let activeWorld: RealmWorld | null = null;
   let player: PlayerController | null = null;
   let nearestExhibit: PalaceExhibit | null = null;
+  let hoveredExhibitId: string | null = null;
   let inspectCameraActive = false;
+  let inspectFocusTarget: THREE.Vector3 | null = null;
+
+  const openExhibitWithFocus = (exhibit: PalaceExhibit): void => {
+    const floorY = activeRealm.getFloorHeightAt(exhibit.x, exhibit.z);
+    inspectFocusTarget = new THREE.Vector3(exhibit.x, floorY, exhibit.z);
+    sound.playCrystalInspect();
+    ui.openExhibit(exhibit);
+  };
 
   const switchRealm = (targetId: RealmId): void => {
     if (!hd2d || !player) {
@@ -72,9 +89,12 @@ function bootstrap(): void {
 
     activeWorld?.dispose();
     activeRealm = nextRealm;
+    hoveredExhibitId = null;
+    inspectFocusTarget = null;
     activeWorld = buildRealmWorld(nextRealm.id, hd2d.scene);
     activeWorld.setShadowsEnabled(hd2d.getQuality() === 'high');
     hd2d.applyRealmAtmosphere(nextRealm.id);
+    hd2d.resetCameraOffsets();
 
     player.setRealm(nextRealm);
     ui.setActiveRealm(nextRealm);
@@ -82,13 +102,6 @@ function bootstrap(): void {
     ui.updateZone(nextRealm.getZoneAt(player.position.x, player.position.z));
 
     sound.setRealmBgm(nextRealm.id);
-    if (nextRealm.id === 'church') {
-      ui.showToast('Entered Sector 5 Church');
-    } else if (nextRealm.id === 'sakura') {
-      ui.showToast('Entered Sakura Campus Walkway');
-    } else {
-      ui.showToast('Returned to Grand Palace');
-    }
   };
 
   const ui = new UIManager(
@@ -120,8 +133,7 @@ function bootstrap(): void {
       },
       onInteractCurrent: () => {
         if (nearestExhibit) {
-          sound.playCrystalInspect();
-          ui.openExhibit(nearestExhibit);
+          openExhibitWithFocus(nearestExhibit);
         }
       },
       onCycleQuality: () => {
@@ -144,6 +156,9 @@ function bootstrap(): void {
       },
       onModalStateChange: (isOpen) => {
         inspectCameraActive = isOpen;
+        if (!isOpen) {
+          inspectFocusTarget = null;
+        }
       },
       onPlayCursor: () => sound.playCursor(),
       onPlayClose: () => sound.playClose(),
@@ -163,16 +178,74 @@ function bootstrap(): void {
     return;
   }
 
-  // --- Click-to-move & Click-to-inspect Raycasting ---
+  // --- Click-to-move, Hover Highlight, Wheel Zoom & Right-Drag Camera Orbit ---
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
   let pointerDownPos = { x: 0, y: 0 };
+  let isRightDragging = false;
+  let lastDragX = 0;
+  let lastHoverCheck = 0;
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (!hd2d || ui.isOverlayBlockingMovement()) {
+        return;
+      }
+      e.preventDefault();
+      hd2d.adjustZoom(Math.sign(e.deltaY) * 0.08);
+    },
+    { passive: false },
+  );
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.button === 2) {
+      isRightDragging = true;
+      lastDragX = e.clientX;
+      return;
+    }
     pointerDownPos = { x: e.clientX, y: e.clientY };
   });
 
+  canvas.addEventListener('pointermove', (e) => {
+    if (isRightDragging && hd2d) {
+      const dx = e.clientX - lastDragX;
+      lastDragX = e.clientX;
+      hd2d.adjustYaw(-dx * 0.0045);
+      return;
+    }
+    if (!hd2d || !activeWorld || ui.isOverlayBlockingMovement()) {
+      hoveredExhibitId = null;
+      return;
+    }
+    const now = performance.now();
+    if (now - lastHoverCheck < 55) {
+      return;
+    }
+    lastHoverCheck = now;
+    const rect = canvas.getBoundingClientRect();
+    pointerNdc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    pointerNdc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, hd2d.camera);
+    const hits = raycaster.intersectObjects(activeWorld.clickableExhibits, false);
+    const id = hits[0]?.object.userData.exhibitId;
+    hoveredExhibitId = typeof id === 'string' ? id : null;
+    canvas.style.cursor = hoveredExhibitId ? 'pointer' : 'default';
+  });
+
+  window.addEventListener('pointerup', (e) => {
+    if (e.button === 2) {
+      isRightDragging = false;
+    }
+  });
+
   canvas.addEventListener('pointerup', (e) => {
+    if (e.button === 2) {
+      isRightDragging = false;
+      return;
+    }
     if (!hd2d || !activeWorld || !player || ui.isOverlayBlockingMovement()) {
       return;
     }
@@ -195,8 +268,7 @@ function bootstrap(): void {
         if (exhibit) {
           const dist = Math.hypot(player.position.x - exhibit.x, player.position.z - exhibit.z);
           if (dist <= exhibit.interactRadius + 0.6) {
-            sound.playCrystalInspect();
-            ui.openExhibit(exhibit);
+            openExhibitWithFocus(exhibit);
           } else {
             sound.playCursor();
             player.setMoveTarget(exhibit.teleportX, exhibit.teleportZ, exhibit.id);
@@ -241,9 +313,14 @@ function bootstrap(): void {
       }
       if (!ui.isOverlayBlockingMovement() && nearestExhibit) {
         e.preventDefault();
-        sound.playCrystalInspect();
-        ui.openExhibit(nearestExhibit);
+        openExhibitWithFocus(nearestExhibit);
       }
+      return;
+    }
+
+    if (e.code === 'KeyV' && !ui.isOverlayBlockingMovement()) {
+      hd2d?.resetCameraOffsets();
+      ui.showToast('Camera reset');
       return;
     }
 
@@ -297,20 +374,35 @@ function bootstrap(): void {
     if (step.arrivedAtExhibitId && !locked) {
       const arrived = activeRealm.exhibits.find((ex) => ex.id === step.arrivedAtExhibitId);
       if (arrived) {
-        sound.playCrystalInspect();
-        ui.openExhibit(arrived);
+        openExhibitWithFocus(arrived);
       }
     }
 
     nearestExhibit = activeRealm.findNearestExhibit(step.position.x, step.position.z);
-    activeWorld.update(dt, elapsed, nearestExhibit?.id ?? null, ui.getDiscoveredIds());
+    activeWorld.update(
+      dt,
+      elapsed,
+      nearestExhibit?.id ?? null,
+      ui.getDiscoveredIds(),
+      step.position,
+      hoveredExhibitId,
+    );
 
     const camMode = ui.isTitleOpen()
       ? 'title'
       : inspectCameraActive
         ? 'inspect'
         : 'explore';
-    hd2d.updateCamera(dt, elapsed, camMode, step.position, step.velocityX, step.velocityZ);
+    hd2d.updateCamera(
+      dt,
+      elapsed,
+      camMode,
+      step.position,
+      step.velocityX,
+      step.velocityZ,
+      false,
+      inspectFocusTarget,
+    );
     hd2d.render();
 
     if (!ui.isTitleOpen()) {

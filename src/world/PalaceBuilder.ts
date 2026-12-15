@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import {
+  createNpcEmoteBubbleTexture,
+  createUnifiedWorldTagTexture,
+  loadAnimeNpcTexture,
+  loadEnvTexture,
+} from '../art/npcBubble';
+import {
   createBannerTexture,
   createBookshelfTexture,
-  createCourtyardTreeTexture,
-  createGrandsheltFloorTextures,
-  createPalaceWallTextures,
-  createPedestalTexture,
-  createPillarTexture,
-  createRoyalCarpetTexture,
   createShadowBlobTexture,
   createSpectralVisionTexture,
   createStainedGlassTexture,
@@ -33,6 +33,9 @@ interface AnimatedExhibitVisual {
   ringMat: THREE.MeshBasicMaterial;
   beaconLight: THREE.PointLight;
   baseY: number;
+  bubbleMesh?: THREE.Mesh;
+  bubbleMat?: THREE.MeshBasicMaterial;
+  facingSign?: number;
 }
 
 interface AnimatedTorch {
@@ -51,6 +54,8 @@ export interface PalaceWorld {
     elapsed: number,
     nearestExhibitId: string | null,
     discoveredIds: ReadonlySet<string>,
+    playerPos?: THREE.Vector3,
+    hoveredExhibitId?: string | null,
   ) => void;
   setShadowsEnabled: (enabled: boolean) => void;
   dispose: () => void;
@@ -67,23 +72,21 @@ function createGothicArchGeometry(
   openingHeight: number,
 ): THREE.ExtrudeGeometry {
   const hw = width / 2;
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw, 0);
-  shape.lineTo(hw, 0);
-  shape.lineTo(hw, height);
-  shape.lineTo(-hw, height);
-  shape.closePath();
-
   const ohw = openingWidth / 2;
   const springY = openingHeight * 0.62;
-  const hole = new THREE.Path();
-  hole.moveTo(-ohw, 0);
-  hole.lineTo(-ohw, springY);
-  hole.quadraticCurveTo(-ohw, openingHeight * 0.94, 0, openingHeight);
-  hole.quadraticCurveTo(ohw, openingHeight * 0.94, ohw, springY);
-  hole.lineTo(ohw, 0);
-  hole.closePath();
-  shape.holes.push(hole);
+  const shape = new THREE.Shape();
+
+  // 直接绘制倒 U 哥特尖拱单轮廓，避免 hole 与 y=0 底边共线产生地面 Z-fighting 薄片
+  shape.moveTo(-hw, 0);
+  shape.lineTo(-hw, height);
+  shape.lineTo(hw, height);
+  shape.lineTo(hw, 0);
+  shape.lineTo(ohw, 0);
+  shape.lineTo(ohw, springY);
+  shape.quadraticCurveTo(ohw, openingHeight * 0.94, 0, openingHeight);
+  shape.quadraticCurveTo(-ohw, openingHeight * 0.94, -ohw, springY);
+  shape.lineTo(-ohw, 0);
+  shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth,
@@ -98,39 +101,14 @@ function createGothicArchGeometry(
 }
 
 /**
- * 悬浮在每个项目水晶神龛上方的精简名牌纹理
+ * 悬浮在每个项目水晶神龛上方的统一深海星辉玻璃名牌（避免大片白块遮挡场景）
  */
 function createShrineLabelTexture(title: string, accentHex: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 96;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, 512, 96);
-    const grad = ctx.createLinearGradient(0, 14, 0, 82);
-    grad.addColorStop(0, 'rgba(13, 52, 82, 0.88)');
-    grad.addColorStop(1, 'rgba(7, 25, 44, 0.92)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(28, 18, 456, 58);
-
-    ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(28, 18, 456, 58);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 28px Cinzel, Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(title, 256, 48);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  return createUnifiedWorldTagTexture(title, accentHex, 'starlight');
 }
 
 /**
- * 暮光黄金时刻天空穹顶纹理（深蓝暮色天顶 -> 琥珀金晚霞地平线）
+ * 蓝色星原（Azur Promilia）晴空星穹纹理（清澈苍蓝天顶 -> 粉金地平线云霞）
  */
 function createTwilightSkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -139,12 +117,12 @@ function createTwilightSkyTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0.0, '#101d3b');
-    grad.addColorStop(0.32, '#223d6b');
-    grad.addColorStop(0.54, '#5a6e99');
-    grad.addColorStop(0.68, '#d49a6a');
-    grad.addColorStop(0.78, '#f5c787');
-    grad.addColorStop(1.0, '#182b47');
+    grad.addColorStop(0.0, '#1e78d6');
+    grad.addColorStop(0.3, '#57b5f8');
+    grad.addColorStop(0.56, '#a9e1ff');
+    grad.addColorStop(0.72, '#e4f6ff');
+    grad.addColorStop(0.84, '#fff2d8');
+    grad.addColorStop(1.0, '#74c6e8');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 256);
   }
@@ -172,46 +150,87 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
 
   const texLoader = new THREE.TextureLoader();
 
-  // --- Twilight Golden-Hour Sky Dome + Distant Gothic Citadel Spires ---
+  const skyCloudGroups: Array<{ group: THREE.Group; speed: number }> = [];
+
+  // --- 蓝色星原晴空穹顶 + 漂浮蓬松白云 + 远景白金浮空圣塔 ---
   const skyTex = track(createTwilightSkyTexture());
   const skyDome = new THREE.Mesh(
-    track(new THREE.SphereGeometry(110, 24, 16)),
+    track(new THREE.SphereGeometry(125, 24, 16)),
     track(new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })),
   );
   root.add(skyDome);
 
-  // Distant floating crystal spires & cathedral silhouettes beyond the northern balcony
+  // 动漫晴空积云团
+  const cloudMat = track(
+    new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.9,
+      fog: false,
+    }),
+  );
+  for (const c of [
+    { x: -38, y: 24, z: -64, s: 1.5, speed: 0.28 },
+    { x: -10, y: 29, z: -76, s: 1.85, speed: 0.22 },
+    { x: 24, y: 26, z: -68, s: 1.6, speed: 0.25 },
+    { x: 46, y: 21, z: -58, s: 1.35, speed: 0.3 },
+  ]) {
+    const cg = new THREE.Group();
+    cg.position.set(c.x, c.y, c.z);
+    for (const puff of [
+      { ox: 0, oy: 0, r: 5.2 },
+      { ox: -4.2, oy: -0.9, r: 3.8 },
+      { ox: 4.5, oy: -0.7, r: 4.1 },
+      { ox: 1.4, oy: 1.8, r: 3.4 },
+    ]) {
+      const m = new THREE.Mesh(track(new THREE.SphereGeometry(puff.r * c.s, 12, 10)), cloudMat);
+      m.scale.set(1.25, 0.56, 0.72);
+      m.position.set(puff.ox * c.s, puff.oy * c.s, 0);
+      cg.add(m);
+    }
+    root.add(cg);
+    skyCloudGroups.push({ group: cg, speed: c.speed });
+  }
+
+  // 远景苍蓝白玉浮空尖塔
   const spireMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#2d3f63',
-      roughness: 0.9,
-      emissive: new THREE.Color('#213659'),
-      emissiveIntensity: 0.35,
+      color: '#e8f3ff',
+      roughness: 0.55,
+      emissive: new THREE.Color('#7ec8ff'),
+      emissiveIntensity: 0.22,
+    }),
+  );
+  const spireRoofMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#3b9be8',
+      roughness: 0.4,
+      metalness: 0.15,
     }),
   );
   const spireSpecs = [
-    { x: -24, z: -48, h: 34, r: 3.4 },
-    { x: -13, z: -56, h: 42, r: 4.0 },
-    { x: 14, z: -54, h: 40, r: 3.8 },
-    { x: 26, z: -46, h: 32, r: 3.2 },
-    { x: 0, z: -64, h: 52, r: 4.8 },
+    { x: -26, z: -50, h: 34, r: 3.4 },
+    { x: -13, z: -58, h: 42, r: 4.0 },
+    { x: 14, z: -56, h: 40, r: 3.8 },
+    { x: 28, z: -48, h: 32, r: 3.2 },
+    { x: 0, z: -66, h: 50, r: 4.6 },
   ];
   for (const sp of spireSpecs) {
     const tower = new THREE.Mesh(track(new THREE.CylinderGeometry(sp.r * 0.55, sp.r, sp.h * 0.65, 8)), spireMat);
     tower.position.set(sp.x, sp.h * 0.2, sp.z);
     root.add(tower);
 
-    const roof = new THREE.Mesh(track(new THREE.ConeGeometry(sp.r * 0.72, sp.h * 0.45, 8)), spireMat);
+    const roof = new THREE.Mesh(track(new THREE.ConeGeometry(sp.r * 0.72, sp.h * 0.45, 8)), spireRoofMat);
     roof.position.set(sp.x, sp.h * 0.74, sp.z);
     root.add(roof);
   }
 
-  // --- Dramatic Octopath / FF15 Golden-Hour Lighting (warm sunset key + cool twilight sky bounce) ---
-  const hemiLight = new THREE.HemisphereLight('#8cb8f0', '#4f3b32', 1.15);
+  // --- 明媚阳光 + 天青环境光（蓝色星原晴空主照明）---
+  const hemiLight = new THREE.HemisphereLight('#d4f0ff', '#d8e6d0', 1.62);
   root.add(hemiLight);
 
-  const goldenSunKey = new THREE.DirectionalLight('#ffd59e', 2.25);
-  goldenSunKey.position.set(20, 22, -14);
+  const goldenSunKey = new THREE.DirectionalLight('#fff5de', 2.2);
+  goldenSunKey.position.set(22, 28, -12);
   goldenSunKey.castShadow = true;
   goldenSunKey.shadow.mapSize.set(2048, 2048);
   goldenSunKey.shadow.camera.near = 2;
@@ -224,59 +243,40 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
   root.add(goldenSunKey);
   shadowLights.push(goldenSunKey);
 
-  const twilightRimLight = new THREE.DirectionalLight('#6eb8ff', 0.85);
-  twilightRimLight.position.set(-18, 12, 18);
+  const twilightRimLight = new THREE.DirectionalLight('#9adfff', 1.05);
+  twilightRimLight.position.set(-18, 14, 18);
   root.add(twilightRimLight);
 
-  // --- Procedural + Bespoke Generated Textures ---
-  const floorTexSet = createGrandsheltFloorTextures(14, 19);
-  track(floorTexSet.map);
-  track(floorTexSet.bumpMap);
+  // --- 高清动漫手绘无缝环境贴图（与高精二次元角色立绘统一画风）---
+  const floorMap = track(loadEnvTexture(texLoader, './art/env/palace-floor.jpg', 5, 6.5));
+  const daisFloorMap = track(loadEnvTexture(texLoader, './art/env/palace-floor.jpg', 2.4, 1.5));
+  const wallLongMap = track(loadEnvTexture(texLoader, './art/env/palace-wall.jpg', 8, 1.5));
+  const wallShortMap = track(loadEnvTexture(texLoader, './art/env/palace-wall.jpg', 4, 1.2));
+  const archWallMap = track(loadEnvTexture(texLoader, './art/env/palace-wall.jpg', 0.16, 0.16));
+  const carpetMainTex = track(loadEnvTexture(texLoader, './art/env/palace-carpet.jpg', 1, 2.2));
+  const carpetSideTex = track(loadEnvTexture(texLoader, './art/env/palace-carpet.jpg', 1, 1.6));
 
-  const daisTexSet = createGrandsheltFloorTextures(6, 4);
-  track(daisTexSet.map);
-  track(daisTexSet.bumpMap);
-
-  const wallLongSet = createPalaceWallTextures(12, 2);
-  track(wallLongSet.map);
-  track(wallLongSet.bumpMap);
-
-  const wallShortSet = createPalaceWallTextures(9, 2);
-  track(wallShortSet.map);
-  track(wallShortSet.bumpMap);
-
-  const carpetMainTex = track(createRoyalCarpetTexture(1, 10));
-  const carpetSideTex = track(createRoyalCarpetTexture(1, 4));
-  const pillarTex = track(createPillarTexture());
-  const pedestalTex = track(createPedestalTexture());
+  // 保留轻量动效/辅助纹理
   const bookshelfTex = track(createBookshelfTexture());
   const waterTex = track(createWaterTexture(3, 3));
   const moatWaterTex = track(createWaterTexture(10, 12));
-  const treeTex = track(createCourtyardTreeTexture());
   const shadowBlobTex = track(createShadowBlobTexture());
 
   // Bespoke Nano Banana generated textures
   const roseWindowTex = track(texLoader.load('./art/rose-window.jpg'));
   roseWindowTex.colorSpace = THREE.SRGBColorSpace;
 
-  const paladinStatueTex = track(texLoader.load('./art/paladin-statue.png'));
-  paladinStatueTex.magFilter = THREE.NearestFilter;
-  paladinStatueTex.minFilter = THREE.LinearFilter;
-  paladinStatueTex.colorSpace = THREE.SRGBColorSpace;
+  const archivistSpriteTex = track(loadAnimeNpcTexture(texLoader, './art/archivist.png?v=6'));
 
-  const archivistSpriteTex = track(texLoader.load('./art/archivist.png'));
-  archivistSpriteTex.magFilter = THREE.NearestFilter;
-  archivistSpriteTex.minFilter = THREE.LinearFilter;
-  archivistSpriteTex.colorSpace = THREE.SRGBColorSpace;
-
-  // --- Shimmering Turquoise Castle Moat & Limestone Foundation ---
+  // --- 碧蓝晴空环岛水面与白玉基台 ---
   const moatMat = track(
     new THREE.MeshStandardMaterial({
       map: moatWaterTex,
-      emissive: new THREE.Color('#145a78'),
-      emissiveIntensity: 0.38,
-      roughness: 0.2,
-      metalness: 0.16,
+      color: '#88e6ff',
+      emissive: new THREE.Color('#3abae8'),
+      emissiveIntensity: 0.45,
+      roughness: 0.18,
+      metalness: 0.1,
     }),
   );
   const moatPlane = new THREE.Mesh(track(new THREE.PlaneGeometry(160, 160)), moatMat);
@@ -286,12 +286,10 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
 
   const carvedStoneMat = track(
     new THREE.MeshStandardMaterial({
-      map: wallShortSet.map,
-      bumpMap: wallShortSet.bumpMap,
-      bumpScale: 0.08,
-      color: '#d6ccb8',
-      roughness: 0.78,
-      metalness: 0.06,
+      map: wallShortMap,
+      color: '#fdfbf7',
+      roughness: 0.62,
+      metalness: 0.04,
     }),
   );
   const foundationSlab = new THREE.Mesh(track(new THREE.BoxGeometry(34.6, 1.4, 44.6)), carvedStoneMat);
@@ -299,14 +297,13 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
   foundationSlab.receiveShadow = true;
   root.add(foundationSlab);
 
-  // --- Main Limestone Cathedral Floor ---
+  // --- 星辉白玉大理石主广场地板（压低一点亮度避免阳光直射过曝）---
   const mainFloorMat = track(
     new THREE.MeshStandardMaterial({
-      map: floorTexSet.map,
-      bumpMap: floorTexSet.bumpMap,
-      bumpScale: 0.09,
-      roughness: 0.66,
-      metalness: 0.06,
+      map: floorMap,
+      color: '#f2eee4',
+      roughness: 0.62,
+      metalness: 0.04,
     }),
   );
   const mainFloor = new THREE.Mesh(track(new THREE.PlaneGeometry(33, 43)), mainFloorMat);
@@ -316,12 +313,12 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
   root.add(mainFloor);
   floorMeshes.push(mainFloor);
 
-  // --- Royal Azure & Gold Carpets ---
+  // --- 皇家星海蓝香槟金织锦地毯 ---
   const carpetMat = track(
     new THREE.MeshStandardMaterial({
       map: carpetMainTex,
-      roughness: 0.88,
-      metalness: 0.05,
+      roughness: 0.84,
+      metalness: 0.06,
     }),
   );
   const centerCarpetSouth = new THREE.Mesh(track(new THREE.PlaneGeometry(3.8, 11.5)), carpetMat);
@@ -339,8 +336,8 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
   const sideCarpetMat = track(
     new THREE.MeshStandardMaterial({
       map: carpetSideTex,
-      roughness: 0.88,
-      metalness: 0.05,
+      roughness: 0.84,
+      metalness: 0.06,
     }),
   );
   for (const sideX of [-9.3, 9.3]) {
@@ -354,11 +351,10 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
   // --- Elevated Northern Royal Dais & Steps ---
   const daisMat = track(
     new THREE.MeshStandardMaterial({
-      map: daisTexSet.map,
-      bumpMap: daisTexSet.bumpMap,
-      bumpScale: 0.07,
-      roughness: 0.65,
-      metalness: 0.08,
+      map: daisFloorMap,
+      color: '#fffef9',
+      roughness: 0.56,
+      metalness: 0.06,
     }),
   );
   const daisMesh = new THREE.Mesh(
@@ -377,11 +373,14 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
   daisCarpet.receiveShadow = true;
   root.add(daisCarpet);
 
+  // 洁净白玉台阶与基座材质（使用 1x1 比例避免在矮门柱/展台基座上砖纹过密）
+  const plinthStoneMap = track(loadEnvTexture(texLoader, './art/env/palace-wall.jpg', 1, 1));
   const stepMat = track(
     new THREE.MeshStandardMaterial({
-      map: pedestalTex,
-      roughness: 0.68,
-      metalness: 0.09,
+      map: plinthStoneMap,
+      color: '#f6f2e9',
+      roughness: 0.54,
+      metalness: 0.06,
     }),
   );
   const stepCount = 5;
@@ -420,30 +419,20 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     root.add(finial);
   }
 
-  // --- REAL 3D GOTHIC CATHEDRAL ARCHITECTURE (Vaulted Arches + Open Apse + Rose Window!) ---
+  // --- 晴空开放式星光拱门（带手绘白玉石纹，不再纯色发素）---
   const archStoneMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#cec3ae',
-      roughness: 0.76,
-      metalness: 0.08,
+      map: archWallMap,
+      color: '#fbf9f4',
+      roughness: 0.58,
+      metalness: 0.05,
     }),
   );
 
-  // 1. Towering Transverse Gothic Vault Arches spanning overhead across the central nave!
-  const naveArchGeo = track(createGothicArchGeometry(14.2, 12.2, 0.95, 11.4, 10.2));
-  for (const az of [10.0, 3.0, -4.0, -11.0]) {
-    const arch = new THREE.Mesh(naveArchGeo, archStoneMat);
-    arch.position.set(0, 0, az);
-    arch.castShadow = true;
-    arch.receiveShadow = true;
-    root.add(arch);
-    shadowCasters.push(arch);
-  }
-
-  // 2. Longitudinal Side Arcade Pointed Arches connecting pillars along West & East galleries!
-  const sideBayArchGeo = track(createGothicArchGeometry(7.0, 8.8, 0.75, 5.4, 7.2));
-  for (const sideX of [-6.4, 6.4]) {
-    for (const midZ of [6.5, -0.5, -7.5]) {
+  // 1. 两侧外廊高拱，中庭完全敞亮迎向蓝天白云
+  const sideBayArchGeo = track(createGothicArchGeometry(7.2, 9.2, 0.75, 5.6, 7.6));
+  for (const sideX of [-12.8, 12.8]) {
+    for (const midZ of [6.6, -0.6, -7.6]) {
       const sideArch = new THREE.Mesh(sideBayArchGeo, archStoneMat);
       sideArch.rotation.y = Math.PI / 2;
       sideArch.position.set(sideX, 0, midZ);
@@ -451,6 +440,45 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
       sideArch.receiveShadow = true;
       root.add(sideArch);
       shadowCasters.push(sideArch);
+    }
+  }
+
+  // 2. 蓝色星原风翠绿花坛绿带与繁花点缀（环绕中庭外廊）
+  const grassBedMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#5ec76f',
+      roughness: 0.9,
+    }),
+  );
+  const bloomColors = ['#ffe066', '#ff9ec4', '#7ce4ff', '#ffffff'];
+  for (const bed of [
+    { x: -14.2, z: 6.4, w: 2.0, d: 5.2 },
+    { x: -14.2, z: -1.4, w: 2.0, d: 5.2 },
+    { x: 14.2, z: 6.4, w: 2.0, d: 5.2 },
+    { x: 14.2, z: -1.4, w: 2.0, d: 5.2 },
+  ]) {
+    const planter = new THREE.Mesh(track(new THREE.BoxGeometry(bed.w, 0.28, bed.d)), grassBedMat);
+    planter.position.set(bed.x, 0.14, bed.z);
+    planter.receiveShadow = true;
+    root.add(planter);
+
+    for (let i = 0; i < 6; i++) {
+      const fl = new THREE.Mesh(
+        track(new THREE.OctahedronGeometry(0.16, 0)),
+        track(
+          new THREE.MeshStandardMaterial({
+            color: bloomColors[i % bloomColors.length],
+            emissive: new THREE.Color(bloomColors[i % bloomColors.length]),
+            emissiveIntensity: 0.25,
+          }),
+        ),
+      );
+      fl.position.set(
+        bed.x + ((i % 2 === 0 ? -0.45 : 0.45)),
+        0.38,
+        bed.z - 2.0 + i * 0.8,
+      );
+      root.add(fl);
     }
   }
 
@@ -500,13 +528,12 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     root.add(wingNorth);
   }
 
-  // West & East outer walls with recessed arched gallery bays
+  // West & East outer walls with hand-painted ivory stone wall texture
   const wallLongMat = track(
     new THREE.MeshStandardMaterial({
-      map: wallLongSet.map,
-      bumpMap: wallLongSet.bumpMap,
-      bumpScale: 0.09,
-      roughness: 0.82,
+      map: wallLongMap,
+      color: '#fffdf9',
+      roughness: 0.64,
       metalness: 0.04,
     }),
   );
@@ -543,16 +570,18 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     shadowCasters.push(divider);
   }
 
-  // --- Fluted Ivory Colonnade Pillars ---
+  // --- 白玉金环柱廊（替换低清像素柱贴图）---
   const pillarMat = track(
     new THREE.MeshStandardMaterial({
-      map: pillarTex,
-      roughness: 0.62,
-      metalness: 0.08,
+      map: wallShortMap,
+      color: '#faf7f0',
+      roughness: 0.5,
+      metalness: 0.06,
     }),
   );
-  const pillarGeo = track(new THREE.CylinderGeometry(0.58, 0.66, 8.6, 12));
-  const plinthGeo = track(new THREE.BoxGeometry(1.6, 0.48, 1.6));
+  const pillarGeo = track(new THREE.CylinderGeometry(0.56, 0.64, 8.6, 16));
+  const plinthGeo = track(new THREE.BoxGeometry(1.56, 0.48, 1.56));
+  const capRingGeo = track(new THREE.TorusGeometry(0.62, 0.07, 8, 24));
   for (const spec of PILLARS) {
     const shaft = new THREE.Mesh(pillarGeo, pillarMat);
     shaft.position.set(spec.x, 4.5, spec.z);
@@ -565,19 +594,28 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     base.position.set(spec.x, 0.24, spec.z);
     base.receiveShadow = true;
     root.add(base);
+
+    const ringBot = new THREE.Mesh(capRingGeo, goldMat);
+    ringBot.rotation.x = Math.PI / 2;
+    ringBot.position.set(spec.x, 0.62, spec.z);
+    root.add(ringBot);
+
+    const ringTop = new THREE.Mesh(capRingGeo, goldMat);
+    ringTop.rotation.x = Math.PI / 2;
+    ringTop.position.set(spec.x, 8.5, spec.z);
+    root.add(ringTop);
   }
 
-  // --- Towering Armored Paladin Statues (Bespoke 32-bit Pixel Art!) ---
-  const statueMat = track(
+  // --- 白金星辉灯柱（替代风格割裂的暗黑写实铁甲雕像，与晴空星原圣殿完全统一）---
+  const lanternCoreMat = track(
     new THREE.MeshStandardMaterial({
-      map: paladinStatueTex,
-      alphaTest: 0.45,
-      roughness: 0.68,
-      metalness: 0.14,
-      side: THREE.DoubleSide,
+      color: '#a8ecff',
+      emissive: new THREE.Color('#5ad4ff'),
+      emissiveIntensity: 1.25,
+      roughness: 0.15,
+      metalness: 0.1,
     }),
   );
-  const statueGeo = track(new THREE.PlaneGeometry(2.9, 4.35));
   const statuePositions = [
     { x: -4.8, z: 14.2, y: 0 },
     { x: 4.8, z: 14.2, y: 0 },
@@ -585,24 +623,41 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     { x: 5.2, z: -14.2, y: DAIS_SPEC.height },
   ];
   for (const st of statuePositions) {
-    const sMesh = new THREE.Mesh(statueGeo, statueMat);
-    sMesh.position.set(st.x, st.y + 2.15, st.z);
-    sMesh.rotation.x = -0.08;
-    root.add(sMesh);
+    const obg = new THREE.Group();
+    obg.position.set(st.x, st.y, st.z);
+    root.add(obg);
 
-    const sShadow = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(2.1, 1.1)),
-      track(
-        new THREE.MeshBasicMaterial({
-          map: shadowBlobTex,
-          transparent: true,
-          depthWrite: false,
-        }),
-      ),
-    );
-    sShadow.rotation.x = -Math.PI / 2;
-    sShadow.position.set(st.x, st.y + 0.03, st.z);
-    root.add(sShadow);
+    const baseA = new THREE.Mesh(track(new THREE.CylinderGeometry(0.76, 0.88, 0.42, 8)), stepMat);
+    baseA.position.y = 0.21;
+    baseA.castShadow = true;
+    baseA.receiveShadow = true;
+    obg.add(baseA);
+
+    const baseRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.68, 0.055, 8, 24)), goldMat);
+    baseRim.rotation.x = Math.PI / 2;
+    baseRim.position.y = 0.44;
+    obg.add(baseRim);
+
+    const shaft = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.44, 2.25, 8)), pillarMat);
+    shaft.position.y = 1.54;
+    shaft.castShadow = true;
+    shaft.receiveShadow = true;
+    obg.add(shaft);
+
+    const crownTray = new THREE.Mesh(track(new THREE.CylinderGeometry(0.56, 0.34, 0.24, 8)), goldMat);
+    crownTray.position.y = 2.74;
+    obg.add(crownTray);
+
+    const crystal = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.42, 0)), lanternCoreMat);
+    crystal.scale.set(0.75, 1.45, 0.75);
+    crystal.position.y = 3.48;
+    obg.add(crystal);
+
+    const haloRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.68, 0.04, 8, 28)), goldMat);
+    haloRing.position.y = 3.48;
+    haloRing.rotation.x = Math.PI * 0.35;
+    haloRing.rotation.y = st.x < 0 ? 0.35 : -0.35;
+    obg.add(haloRing);
   }
 
   // --- Side Stained Glass Lancets + Warm Sunbeams ---
@@ -638,26 +693,50 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     }
   }
 
-  // --- Courtyard Cypress Planters & Royal Banners ---
-  const treeMat = track(
+  // --- 柔和明亮的星辉庭院盆栽绿植（替换黑锯齿像素柏树）---
+  const planterPotMat = track(
+    new THREE.MeshStandardMaterial({ color: '#f3eee4', roughness: 0.55, metalness: 0.06 }),
+  );
+  const foliageLightMat = track(
     new THREE.MeshStandardMaterial({
-      map: treeTex,
-      alphaTest: 0.4,
+      color: '#7cd984',
+      emissive: new THREE.Color('#3ca35a'),
+      emissiveIntensity: 0.22,
       roughness: 0.85,
-      side: THREE.DoubleSide,
     }),
   );
-  const treeGeo = track(new THREE.PlaneGeometry(2.6, 3.5));
+  const foliageMidMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#57ba6d',
+      emissive: new THREE.Color('#277842'),
+      emissiveIntensity: 0.18,
+      roughness: 0.88,
+    }),
+  );
   for (const t of [
     { x: -13.6, z: 15.2 },
     { x: 13.6, z: 15.2 },
     { x: -13.6, z: 10.6 },
     { x: 13.6, z: 10.6 },
   ]) {
-    const treeMesh = new THREE.Mesh(treeGeo, treeMat);
-    treeMesh.position.set(t.x, 1.72, t.z);
-    treeMesh.rotation.x = -0.14;
-    root.add(treeMesh);
+    const pg = new THREE.Group();
+    pg.position.set(t.x, 0, t.z);
+    const pot = new THREE.Mesh(track(new THREE.CylinderGeometry(0.68, 0.52, 0.82, 10)), planterPotMat);
+    pot.position.y = 0.41;
+    pot.castShadow = true;
+    pg.add(pot);
+    const potRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.68, 0.05, 8, 20)), goldMat);
+    potRim.rotation.x = Math.PI / 2;
+    potRim.position.y = 0.8;
+    pg.add(potRim);
+    const bush1 = new THREE.Mesh(track(new THREE.DodecahedronGeometry(0.82, 1)), foliageMidMat);
+    bush1.position.set(0, 1.38, 0);
+    bush1.castShadow = true;
+    pg.add(bush1);
+    const bush2 = new THREE.Mesh(track(new THREE.DodecahedronGeometry(0.58, 1)), foliageLightMat);
+    bush2.position.set(0.2, 2.02, 0.1);
+    pg.add(bush2);
+    root.add(pg);
   }
 
   const bannerGoldTex = track(createBannerTexture('#f5ca60'));
@@ -685,16 +764,34 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     root.add(mesh);
   }
 
-  // --- Northwest Arcane Library Bookshelves & Northeast Waystone Obelisks ---
-  const shelfMat = track(
-    new THREE.MeshStandardMaterial({ map: bookshelfTex, roughness: 0.85, metalness: 0.04 }),
+  // --- 西北星辉书廊（柔和暖米白镶金书柜，替换黑沉沉低清像素书架）---
+  const shelfFrameMat = track(
+    new THREE.MeshStandardMaterial({ color: '#ece5d6', roughness: 0.62, metalness: 0.06 }),
+  );
+  const shelfBackMat = track(
+    new THREE.MeshStandardMaterial({
+      map: bookshelfTex,
+      color: '#e8dfd0',
+      emissive: new THREE.Color('#4a3c2e'),
+      emissiveIntensity: 0.35,
+      roughness: 0.8,
+    }),
   );
   for (const bx of [-13.8, -11.4, -9.0]) {
-    const shelf = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 4.4, 0.9)), shelfMat);
-    shelf.position.set(bx, 2.2, -18.5);
-    shelf.castShadow = true;
-    root.add(shelf);
-    shadowCasters.push(shelf);
+    const sg = new THREE.Group();
+    sg.position.set(bx, 0, -18.5);
+    const outer = new THREE.Mesh(track(new THREE.BoxGeometry(2.15, 4.35, 0.86)), shelfFrameMat);
+    outer.position.y = 2.18;
+    outer.castShadow = true;
+    sg.add(outer);
+    const face = new THREE.Mesh(track(new THREE.PlaneGeometry(1.86, 3.85)), shelfBackMat);
+    face.position.set(0, 2.2, 0.44);
+    sg.add(face);
+    const topCap = new THREE.Mesh(track(new THREE.BoxGeometry(2.26, 0.16, 0.96)), goldMat);
+    topCap.position.y = 4.4;
+    sg.add(topCap);
+    root.add(sg);
+    shadowCasters.push(outer);
   }
 
   for (const wx of [9.4, 14.2]) {
@@ -890,22 +987,55 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
       group.add(npcShadow);
 
       const npcMesh = new THREE.Mesh(
-        track(new THREE.PlaneGeometry(2.65, 2.65)),
+        track(new THREE.PlaneGeometry(2.58, 2.58)),
         track(
           new THREE.MeshStandardMaterial({
             map: archivistSpriteTex,
-            alphaTest: 0.45,
-            roughness: 0.72,
-            metalness: 0.08,
+            emissiveMap: archivistSpriteTex,
+            emissive: new THREE.Color('#ffffff'),
+            emissiveIntensity: 0.18,
+            alphaTest: 0.4,
+            roughness: 0.76,
+            metalness: 0.04,
             side: THREE.DoubleSide,
           }),
         ),
       );
-      npcMesh.position.y = 1.28;
+      npcMesh.position.y = 1.25;
       npcMesh.rotation.x = -0.1;
+      npcMesh.castShadow = true;
+      npcMesh.receiveShadow = true;
       npcMesh.userData.exhibitId = exhibit.id;
       group.add(npcMesh);
+      shadowCasters.push(npcMesh);
       clickableExhibits.push(npcMesh);
+
+      const npcLabelMesh = new THREE.Mesh(
+        track(new THREE.PlaneGeometry(1.85, 0.35)),
+        track(
+          new THREE.MeshBasicMaterial({
+            map: track(createShrineLabelTexture(exhibit.title, exhibit.accentHex)),
+            transparent: true,
+            depthWrite: false,
+          }),
+        ),
+      );
+      npcLabelMesh.position.y = 2.72;
+      npcLabelMesh.userData.exhibitId = exhibit.id;
+      group.add(npcLabelMesh);
+      clickableExhibits.push(npcLabelMesh);
+
+      const bubbleMat = track(
+        new THREE.MeshBasicMaterial({
+          map: track(createNpcEmoteBubbleTexture('✦ Hi!', exhibit.accentHex)),
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        }),
+      );
+      const bubbleMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(1.15, 0.8)), bubbleMat);
+      bubbleMesh.position.set(0.65, 3.35, 0.12);
+      group.add(bubbleMesh);
 
       exhibitVisuals.push({
         exhibit,
@@ -913,7 +1043,10 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
         ringMesh,
         ringMat,
         beaconLight,
-        baseY: 1.28,
+        baseY: 1.25,
+        bubbleMesh,
+        bubbleMat,
+        facingSign: 1,
       });
       continue;
     }
@@ -956,7 +1089,7 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
       clickableExhibits.push(throneSeat);
 
       const labelMesh = new THREE.Mesh(
-        track(new THREE.PlaneGeometry(3.2, 0.6)),
+        track(new THREE.PlaneGeometry(2.45, 0.46)),
         track(
           new THREE.MeshBasicMaterial({
             map: track(createShrineLabelTexture(exhibit.title, exhibit.accentHex)),
@@ -965,7 +1098,7 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
           }),
         ),
       );
-      labelMesh.position.set(0, 4.15, 0.15);
+      labelMesh.position.set(0, 4.05, 0.15);
       group.add(labelMesh);
 
       exhibitVisuals.push({
@@ -1034,10 +1167,10 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     group.add(relicMesh);
     clickableExhibits.push(relicMesh);
 
-    // Floating crisp world-space nameplate above each shrine
+    // 精致清爽的世界名牌（收窄比例，避免满屏白牌互相遮挡）
     const labelTex = track(createShrineLabelTexture(exhibit.title, exhibit.accentHex));
     const labelMesh = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(2.9, 0.54)),
+      track(new THREE.PlaneGeometry(2.2, 0.41)),
       track(
         new THREE.MeshBasicMaterial({
           map: labelTex,
@@ -1046,7 +1179,7 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
         }),
       ),
     );
-    labelMesh.position.y = 3.72;
+    labelMesh.position.y = 3.55;
     labelMesh.userData.exhibitId = exhibit.id;
     group.add(labelMesh);
     clickableExhibits.push(labelMesh);
@@ -1148,15 +1281,24 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     elapsed: number,
     nearestExhibitId: string | null,
     discoveredIds: ReadonlySet<string>,
+    playerPos?: THREE.Vector3,
+    hoveredExhibitId?: string | null,
   ): void => {
+    for (const cl of skyCloudGroups) {
+      cl.group.position.x += dt * cl.speed;
+      if (cl.group.position.x > 64) {
+        cl.group.position.x = -64;
+      }
+    }
+
     for (const torch of torches) {
       const frame = Math.floor((elapsed * 9 + torch.phase) % 4);
       torch.flameTex.offset.x = frame * 0.25;
       if (torch.light) {
         torch.light.intensity =
           torch.baseIntensity +
-          Math.sin(elapsed * 11.3 + torch.phase) * 0.7 +
-          Math.cos(elapsed * 17.1 + torch.phase * 2) * 0.35;
+          Math.sin(elapsed * 11.3 + torch.phase) * 0.55 +
+          Math.cos(elapsed * 17.1 + torch.phase * 2) * 0.25;
       }
     }
 
@@ -1173,29 +1315,51 @@ export function buildPalaceWorld(scene: THREE.Scene): PalaceWorld {
     astrolabeRingB.rotation.x = -Math.PI * 0.32;
     astrolabeRingB.rotation.z = elapsed * 0.65;
     astrolabeCore.rotation.y = -elapsed * 0.9;
-    atriumLight.intensity = 8.2 + Math.sin(elapsed * 2.4) * 1.0;
+    atriumLight.intensity = 7.8 + Math.sin(elapsed * 2.4) * 0.9;
 
     for (const item of exhibitVisuals) {
       const isNear = item.exhibit.id === nearestExhibitId;
+      const isHover = item.exhibit.id === hoveredExhibitId;
       const isDiscovered = discoveredIds.has(item.exhibit.id);
       if (item.exhibit.kind === 'npc') {
-        item.relicMesh.position.y = item.baseY + Math.sin(elapsed * 2.1) * 0.025;
+        const breath = Math.sin(elapsed * 2.4);
+        item.relicMesh.position.y = item.baseY + breath * 0.028;
+        // 柔软呼吸缩放 + 朝向靠近的玩家自然转身
+        const distToPlayer = playerPos
+          ? Math.hypot(playerPos.x - item.exhibit.x, playerPos.z - item.exhibit.z)
+          : 99;
+        const desiredSign = playerPos && distToPlayer < 7.0 ? (playerPos.x < item.exhibit.x ? -1 : 1) : 1;
+        item.facingSign = (item.facingSign ?? 1) + (desiredSign - (item.facingSign ?? 1)) * Math.min(1, dt * 8);
+        const sx = (item.facingSign >= 0 ? 1 : -1) * (1 - breath * 0.012);
+        item.relicMesh.scale.set(sx, 1 + breath * 0.016, 1);
+
+        if (item.bubbleMesh && item.bubbleMat) {
+          const showBubble = distToPlayer < 6.2 || isNear || isHover;
+          const targetOp = showBubble ? 0.96 : 0;
+          item.bubbleMat.opacity += (targetOp - item.bubbleMat.opacity) * Math.min(1, dt * 7);
+          item.bubbleMesh.position.y = 3.3 + Math.sin(elapsed * 3.2) * 0.08;
+        }
       } else {
         item.relicMesh.position.y = item.baseY + Math.sin(elapsed * 2.1 + item.exhibit.x) * 0.14;
       }
       if (item.crystalMesh) {
-        item.crystalMesh.rotation.y = elapsed * (isNear ? 1.8 : 0.7) + item.exhibit.z;
+        item.crystalMesh.rotation.y = elapsed * (isNear || isHover ? 2.1 : 0.75) + item.exhibit.z;
         item.crystalMesh.position.y = item.relicMesh.position.y - 0.02;
       }
 
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isNear ? 6.0 : 2.4) + item.exhibit.x);
-      item.ringMat.opacity = isNear ? 0.78 + pulse * 0.2 : isDiscovered ? 0.34 + pulse * 0.12 : 0.48 + pulse * 0.2;
-      const ringScale = isNear ? 1.12 + pulse * 0.08 : 1.0 + pulse * 0.03;
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isNear || isHover ? 6.0 : 2.4) + item.exhibit.x);
+      const activeGlow = isNear || isHover;
+      item.ringMat.opacity = activeGlow
+        ? 0.82 + pulse * 0.18
+        : isDiscovered
+          ? 0.34 + pulse * 0.12
+          : 0.48 + pulse * 0.2;
+      const ringScale = activeGlow ? 1.14 + pulse * 0.08 : 1.0 + pulse * 0.03;
       item.ringMesh.scale.set(ringScale, ringScale, 1);
       if (item.exhibit.kind === 'npc') {
-        item.beaconLight.intensity = isNear ? 2.2 : 1.3;
+        item.beaconLight.intensity = activeGlow ? 2.4 : 1.3;
       } else {
-        item.beaconLight.intensity = isNear ? 6.5 + pulse * 1.4 : 4.0 + pulse * 0.5;
+        item.beaconLight.intensity = activeGlow ? 6.8 + pulse * 1.4 : 4.0 + pulse * 0.5;
       }
     }
 

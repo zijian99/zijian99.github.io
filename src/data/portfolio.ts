@@ -76,9 +76,9 @@ export interface PortfolioConfig {
  * ZJ (zijian99) 真实 GitHub 公开项目配置 —— 精简高可读性卡片数据，避免文字堆砌。
  */
 export const PORTFOLIO_DATA: PortfolioConfig = {
-  palaceTitleTop: 'ZJ PORTFOLIO',
-  palaceTitleMain: 'RESONANCE',
-  palaceSubtitle: 'Interactive HD-2D Citadel of Real Projects',
+  palaceTitleTop: 'AZUR STARFIELD',
+  palaceTitleMain: 'ZJ PORTFOLIO',
+  palaceSubtitle: 'Sunlit HD-2D Anime World of Real Projects',
   owner: {
     name: 'ZJ',
     handle: 'zijian99',
@@ -90,11 +90,11 @@ export const PORTFOLIO_DATA: PortfolioConfig = {
     fypReportUrl: 'https://dr.ntu.edu.sg/handle/10356/175268',
   },
   archivistDialogue: {
-    speaker: 'Palace Archivist',
-    title: 'Keeper of Visions',
+    speaker: 'Lumina',
+    title: 'Starlight Sanctuary Guide',
     lines: [
-      'Each glowing crystal along these halls holds one of ZJ’s real GitHub builds. Walk up and press [E] — or click any shrine directly.',
-      'Press [P] for the quick project list, or click any gem on the map to warp straight there.',
+      'Welcome to ZJ’s Starlight Plaza! Every glowing crystal along the sunlit promenade holds one of ZJ’s real GitHub builds — click any shrine to auto-walk right up to it.',
+      'Your Star-Kibo buddy will guide you around! Scroll to zoom, right-drag to pan the camera, or pick a shortcut below to jump right in.',
     ],
   },
   milestones: [

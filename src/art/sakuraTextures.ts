@@ -304,54 +304,63 @@ export function createSakuraPetalSpriteTexture(): THREE.CanvasTexture {
 }
 
 /**
- * 512x384 现代日系艺术大学主教学楼外立面（平滑清水混凝土 + 映照春空的落地玻璃窗）
+ * 1024x512 现代日系艺术大学主教学楼外立面（温暖奶油白墙面 + 晴空白云倒影落地窗）
  */
 export function createUniversityFacadeTexture(): THREE.CanvasTexture {
-  const { canvas, ctx } = makeSmoothCanvas(512, 384);
-  ctx.fillStyle = '#dde3ea';
-  ctx.fillRect(0, 0, 512, 384);
+  const { canvas, ctx } = makeSmoothCanvas(1024, 512);
 
-  // Horizontal architectural slabs with crisp shading
-  for (const sy of [0, 120, 240, 360]) {
-    ctx.fillStyle = '#c2ccd8';
-    ctx.fillRect(0, sy, 512, 20);
-    ctx.fillStyle = '#eef3f8';
-    ctx.fillRect(0, sy, 512, 4);
-    ctx.fillStyle = '#9aa8b8';
-    ctx.fillRect(0, sy + 18, 512, 3);
+  // 温暖奶油象牙白建筑外墙渐变
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, 512);
+  wallGrad.addColorStop(0, '#fbf7f0');
+  wallGrad.addColorStop(1, '#ede5d8');
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // 柔和浅暖砖横向装饰带与层间遮阳檐
+  for (const sy of [0, 160, 320, 480]) {
+    ctx.fillStyle = '#e2d6c5';
+    ctx.fillRect(0, sy, 1024, 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, sy, 1024, 5);
+    ctx.fillStyle = 'rgba(130, 118, 108, 0.25)';
+    ctx.fillRect(0, sy + 24, 1024, 8);
   }
 
-  // Sunlit sky-reflecting studio glass windows
+  // 三层通透明亮的大面积春空玻璃窗
   for (let floor = 0; floor < 3; floor++) {
-    const wy = floor * 120 + 28;
-    for (let col = 0; col < 5; col++) {
-      const wx = 26 + col * 94;
-      // Window frame
-      ctx.fillStyle = '#4e637a';
-      ctx.fillRect(wx, wy, 74, 80);
-      // Sky gradient reflection inside glass
-      const wGrad = ctx.createLinearGradient(wx, wy, wx, wy + 80);
-      wGrad.addColorStop(0, '#9bd2f5');
-      wGrad.addColorStop(0.55, '#73afd9');
-      wGrad.addColorStop(1, '#5889b0');
+    const wy = floor * 160 + 36;
+    for (let col = 0; col < 6; col++) {
+      const wx = 34 + col * 162;
+      // 柔和浅香槟铝窗框（告别生硬深灰黑框）
+      ctx.fillStyle = '#8b99ab';
+      ctx.fillRect(wx, wy, 132, 104);
+
+      const wGrad = ctx.createLinearGradient(wx, wy, wx, wy + 104);
+      wGrad.addColorStop(0, '#a8dcff');
+      wGrad.addColorStop(0.5, '#d8f1ff');
+      wGrad.addColorStop(0.75, '#eef8ff');
+      wGrad.addColorStop(1, '#b6d9f2');
       ctx.fillStyle = wGrad;
-      ctx.fillRect(wx + 4, wy + 4, 66, 72);
-      // Diagonal anime glass sheen
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.fillRect(wx + 4, wy + 4, 124, 96);
+
+      // 窗内柔白晴空云影与对角玻璃反光
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
       ctx.beginPath();
-      ctx.moveTo(wx + 6, wy + 52);
-      ctx.lineTo(wx + 44, wy + 6);
-      ctx.lineTo(wx + 60, wy + 6);
-      ctx.lineTo(wx + 20, wy + 52);
+      ctx.moveTo(wx + 8, wy + 78);
+      ctx.lineTo(wx + 74, wy + 8);
+      ctx.lineTo(wx + 102, wy + 8);
+      ctx.lineTo(wx + 34, wy + 78);
       ctx.closePath();
       ctx.fill();
-      // Center vertical mullion
-      ctx.fillStyle = '#4e637a';
-      ctx.fillRect(wx + 35, wy + 4, 4, 72);
+
+      // 细窗棂分隔
+      ctx.fillStyle = '#9aa8ba';
+      ctx.fillRect(wx + 64, wy + 4, 3, 96);
+      ctx.fillRect(wx + 4, wy + 68, 124, 3);
     }
   }
 
-  return toSmoothTex(canvas, 2, 1);
+  return toSmoothTex(canvas, 1, 1);
 }
 
 export function createCampusSignTexture(title: string, sub: string): THREE.CanvasTexture {
