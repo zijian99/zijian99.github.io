@@ -15,6 +15,9 @@ export interface ProjectItem {
   tagline: string;
   category: string;
   year: string;
+  role: string;
+  architecture: string;
+  impact: string;
   highlights: string[];
   techStack: string[];
   badge: string;
@@ -78,11 +81,11 @@ export interface PortfolioConfig {
 export const PORTFOLIO_DATA: PortfolioConfig = {
   palaceTitleTop: 'AZUR STARFIELD',
   palaceTitleMain: 'ZJ PORTFOLIO',
-  palaceSubtitle: 'Sunlit HD-2D Anime World of Real Projects',
+  palaceSubtitle: 'HD-2D Interactive Portfolio Sanctuary',
   owner: {
     name: 'ZJ',
     handle: 'zijian99',
-    title: 'Full-Stack · AI · XR Engineer',
+    title: 'Full-Stack · AI · XR Engineer · NTU CS',
     location: 'Singapore / Malaysia',
     tagline: 'NTU Computer Science builder crafting Web apps, GenAI & CV systems, HoloLens 2 AR, and Android apps.',
     githubUrl: 'https://github.com/zijian99',
@@ -93,8 +96,8 @@ export const PORTFOLIO_DATA: PortfolioConfig = {
     speaker: 'Lumina',
     title: 'Starlight Sanctuary Guide',
     lines: [
-      'Welcome to ZJ’s Starlight Plaza! Every glowing crystal along the sunlit promenade holds one of ZJ’s real GitHub builds — click any shrine to auto-walk right up to it.',
-      'Your Star-Kibo buddy will guide you around! Scroll to zoom, right-drag to pan the camera, or pick a shortcut below to jump right in.',
+      'Welcome to ZJ’s Starlight Sanctuary! Each glowing crystal shrine along the promenade preserves one of ZJ’s 6 real engineering projects — click any crystal or select an objective in the Quest Log on the left to walk right up to it.',
+      'Explore the Astral Grimoire, Creator Chronicle, and Sky Waystone along the north terrace, open the Portfolio Codex anytime for a quick overview, or press [H] for cinematic photo mode.',
     ],
   },
   milestones: [
@@ -176,6 +179,9 @@ export const PORTFOLIO_DATA: PortfolioConfig = {
       tagline: 'Gemini 2.0 Flash resume scoring, grammar review & career chatbot.',
       category: 'GenAI · Full-Stack',
       year: '2025',
+      role: 'Full-Stack & GenAI Lead',
+      architecture: 'React · Node Auth · FastAPI · Docker',
+      impact: 'Live on Render · Gemini 2.0',
       highlights: [
         'AI resume feedback & rewrite suggestions via Gemini 2.0 Flash',
         'Spelling/grammar checker + interactive career advice chatbot',
@@ -195,6 +201,9 @@ export const PORTFOLIO_DATA: PortfolioConfig = {
       tagline: 'Full-stack MERN commerce analytics & store management dashboard.',
       category: 'SaaS · Web',
       year: '2024',
+      role: 'Full-Stack Web Engineer',
+      architecture: 'MERN · REST API · Analytics UI',
+      impact: 'Cloud Live Demo on Vercel',
       highlights: [
         'Full MERN stack (MongoDB, Express, React, Node.js)',
         'Sales analytics, product inventory & customer management views',
@@ -214,6 +223,9 @@ export const PORTFOLIO_DATA: PortfolioConfig = {
       tagline: 'NTU FYP · Semantic segmentation & Reinhard facial makeup transfer.',
       category: 'Computer Vision',
       year: '2024',
+      role: 'Solo Researcher (NTU FYP)',
+      architecture: 'PyTorch Seg · CUDA · Reinhard CV',
+      impact: 'Published in DR-NTU Archive',
       highlights: [
         'Neural semantic segmentation for lips, eyes & skin regions',
         'Region-aware Reinhard Color Transfer from reference photos',
@@ -233,6 +245,9 @@ export const PORTFOLIO_DATA: PortfolioConfig = {
       tagline: 'HoloLens 2 mixed-reality healthcare anatomy app in Unity.',
       category: 'Unity · HoloLens 2',
       year: '2024',
+      role: 'XR & Shader Engineer',
+      architecture: 'Unity · HoloLens 2 MRTK · Vuforia',
+      impact: 'Hands-Free 3D Anatomy AR',
       highlights: [
         'Hands-free 3D anatomy inspection via Microsoft MRTK',
         'Vuforia Engine marker tracking for spatial alignment',
@@ -250,6 +265,9 @@ export const PORTFOLIO_DATA: PortfolioConfig = {
       tagline: 'Unity VR color-phase obstacle course game with run, jump & shoot mechanics.',
       category: 'Unity · Virtual Reality',
       year: '2024',
+      role: 'VR Gameplay Developer',
+      architecture: 'Unity VR · C# Phase Physics',
+      impact: 'Locomotion & Puzzle Combat',
       highlights: [
         'Color-matching collision rule: only same-color objects & player collide',
         'VR locomotion & puzzle interactions: running, jumping, and shooting',
@@ -267,6 +285,9 @@ export const PORTFOLIO_DATA: PortfolioConfig = {
       tagline: 'Native Kotlin Android emergency safety app with AED maps & distress alerts.',
       category: 'Android · Kotlin',
       year: '2022',
+      role: 'Android Mobile Engineer',
+      architecture: 'Kotlin · OSM Routing · Firebase FCM',
+      impact: 'Live SG AED Map & SOS Alerts',
       highlights: [
         'Live Singapore AED locations fetched from data.gov.sg API',
         'Interactive OpenStreetMap routing & markers via osmbonuspack',

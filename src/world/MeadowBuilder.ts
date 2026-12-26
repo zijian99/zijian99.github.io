@@ -28,14 +28,13 @@ interface AnimatedMeadowExhibit {
   facingSign?: number;
 }
 
-interface FlowerWaveEntry {
+interface FlowerPlacement {
   x: number;
   y: number;
   z: number;
   rotY: number;
   scaleX: number;
   scaleY: number;
-  phase: number;
 }
 
 /**
@@ -80,6 +79,38 @@ function createSunGlowTexture(): THREE.CanvasTexture {
     grad.addColorStop(1.0, 'rgba(255, 160, 108, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * 羽化丁达尔体积光束贴图（消除圆柱光柱硬边，与暮色晚霞无缝相融）
+ */
+function createMeadowSunbeamTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+    vGrad.addColorStop(0.0, 'rgba(255, 236, 186, 0)');
+    vGrad.addColorStop(0.2, 'rgba(255, 228, 168, 0.9)');
+    vGrad.addColorStop(0.7, 'rgba(255, 212, 146, 0.45)');
+    vGrad.addColorStop(1.0, 'rgba(255, 198, 132, 0)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 128, 256);
+
+    ctx.globalCompositeOperation = 'destination-in';
+    const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
+    hGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+    hGrad.addColorStop(0.25, 'rgba(255, 255, 255, 0.85)');
+    hGrad.addColorStop(0.5, 'rgba(255, 255, 255, 1)');
+    hGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.85)');
+    hGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, 128, 256);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -156,86 +187,101 @@ function createSunlitLeafClusterTexture(): THREE.CanvasTexture {
 }
 
 /**
- * 512x512 轻盈无黑边的连绵花海薄层贴图（奶油白小雏菊 + 夕阳微金草穗 + 淡粉波斯菊，
- * 专为大面积重叠铺设成“风吹浪涌的花海”设计，彻底告别一坨坨花盆感）
+ * 为花草材质注入 GPU 顶点风浪摆动（按世界坐标相位仅轻摇 uv.y > 0.12 的上部，零 CPU 矩阵重算开销）
  */
-function createAiryFlowerSeaTexture(): THREE.CanvasTexture {
+function applyGpuWindSway(
+  mat: THREE.MeshStandardMaterial,
+  windTimeUniform: { value: number },
+  swayAmp: number,
+  cacheKey: string,
+): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWindTime;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_UV
+          float swayMask = smoothstep(0.12, 1.0, uv.y);
+        #else
+          float swayMask = smoothstep(0.12, 1.0, clamp(position.y, 0.0, 1.0));
+        #endif
+        #ifdef USE_INSTANCING
+          vec3 windAnchor = instanceMatrix[3].xyz;
+        #else
+          vec3 windAnchor = vec3(0.0);
+        #endif
+        float windPhase = windAnchor.x * 0.28 + windAnchor.z * 0.22;
+        float windWave = sin(uWindTime * 1.55 + windPhase) * 0.72 + sin(uWindTime * 2.6 + windPhase * 1.45) * 0.28;
+        transformed.x += windWave * ${swayAmp.toFixed(3)} * swayMask;
+        transformed.z += windWave * ${(swayAmp * 0.42).toFixed(3)} * swayMask;`,
+      );
+  };
+  mat.customProgramCacheKey = () => cacheKey;
+}
+
+/**
+ * 金粉暮霭大气层光带贴图（在地平线与远山间晕开浪漫晚霞空气透视）
+ */
+function createTwilightHazeTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, 512, 512);
-
-    // 随风微微右倾的细长柔和草叶与花茎
-    for (let i = 0; i < 42; i++) {
-      const x = 36 + (i / 41) * 440;
-      const h = 150 + ((i * 37) % 165);
-      const sway = 22 + ((i * 19) % 34);
-      const grad = ctx.createLinearGradient(x, 490, x + sway, 490 - h);
-      grad.addColorStop(0, 'rgba(84, 126, 68, 0.85)');
-      grad.addColorStop(0.65, 'rgba(130, 168, 86, 0.88)');
-      grad.addColorStop(1, 'rgba(196, 206, 118, 0.75)');
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 4 + (i % 3);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(x, 492);
-      ctx.quadraticCurveTo(x + sway * 0.35, 492 - h * 0.55, x + sway, 492 - h);
-      ctx.stroke();
-    }
-
-    // 零黑边柔美水彩花朵（白雏菊为主，点缀极少量淡杏粉与暖鹅黄，色调克制高级）
-    const drawSoftDaisy = (cx: number, cy: number, r: number, petals: number, col: string) => {
-      ctx.save();
-      ctx.translate(cx, cy);
-      // 柔和花瓣光晕底
-      const glow = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 1.15);
-      glow.addColorStop(0, col);
-      glow.addColorStop(1, 'rgba(255, 250, 240, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 1.1, 0, Math.PI * 2);
-      ctx.fill();
-
-      for (let p = 0; p < petals; p++) {
-        const a = (p / petals) * Math.PI * 2;
-        ctx.save();
-        ctx.rotate(a);
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.ellipse(0, -r * 0.54, r * 0.28, r * 0.56, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.fillStyle = '#f2be5c';
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-
-    const palette = [
-      'rgba(255, 252, 244, 0.96)',
-      'rgba(255, 248, 234, 0.94)',
-      'rgba(255, 242, 212, 0.92)',
-      'rgba(255, 224, 228, 0.90)',
-      'rgba(255, 250, 240, 0.95)',
-    ];
-
-    for (let i = 0; i < 34; i++) {
-      const fx = 58 + ((i * 89 + 23) % 396);
-      const fy = 185 + ((i * 71 + 17) % 210);
-      const fr = 15 + (i % 5) * 4.5;
-      const col = palette[i % palette.length]!;
-      drawSoftDaisy(fx, fy, fr, 6 + (i % 2), col);
-    }
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0.0, 'rgba(255, 204, 186, 0)');
+    grad.addColorStop(0.45, 'rgba(255, 208, 166, 0.42)');
+    grad.addColorStop(0.78, 'rgba(255, 224, 174, 0.56)');
+    grad.addColorStop(1.0, 'rgba(255, 224, 174, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 128);
   }
   const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * 64x64 细腻金色蒲公英绒毛贴图（放射状轻盈绒丝 + 暖金核点）
+ */
+function createDandelionFluffTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 64, 64);
+    const glow = ctx.createRadialGradient(32, 32, 1, 32, 32, 26);
+    glow.addColorStop(0.0, 'rgba(255, 252, 232, 0.95)');
+    glow.addColorStop(0.42, 'rgba(255, 236, 178, 0.45)');
+    glow.addColorStop(1.0, 'rgba(255, 220, 150, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(32, 32, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 248, 226, 0.85)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(32, 32);
+      ctx.lineTo(32 + Math.cos(a) * 19, 32 + Math.sin(a) * 19);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#fff9df';
+    ctx.beginPath();
+    ctx.arc(32, 32, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -403,30 +449,54 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
     cloudGroups.push({ group: cg, speed: c.speed });
   }
 
-  // 融进暖金远雾里的柔美远山层叠剪影
-  const farHillMat = track(new THREE.MeshStandardMaterial({ color: '#9ab08a', roughness: 0.98 }));
-  const midHillMat = track(new THREE.MeshStandardMaterial({ color: '#83a572', roughness: 0.96 }));
+  // 融进暖金远雾里的多层柔美起伏远山丘陵 + 金粉暮霭大气层
+  const distantRangeMat = track(new THREE.MeshStandardMaterial({ color: '#9c92a8', roughness: 0.99 }));
+  const farHillMat = track(new THREE.MeshStandardMaterial({ color: '#8fa582', roughness: 0.98 }));
+  const midHillMat = track(new THREE.MeshStandardMaterial({ color: '#7a9c6b', roughness: 0.96 }));
   for (const h of [
-    { x: -52, z: -64, r: 34, mat: farHillMat },
-    { x: 52, z: -62, r: 34, mat: farHillMat },
-    { x: -46, z: -22, r: 24, mat: midHillMat },
-    { x: 46, z: -20, r: 25, mat: midHillMat },
+    // 远景绵延暮紫柔和丘陵带
+    { x: -64, y: -6.5, z: -78, r: 42, sx: 1.85, sy: 0.42, sz: 1.15, mat: distantRangeMat },
+    { x: -16, y: -7.2, z: -84, r: 38, sx: 1.9, sy: 0.36, sz: 1.1, mat: distantRangeMat },
+    { x: 34, y: -6.8, z: -82, r: 40, sx: 1.8, sy: 0.4, sz: 1.1, mat: distantRangeMat },
+    { x: 70, y: -6.4, z: -74, r: 42, sx: 1.75, sy: 0.42, sz: 1.15, mat: distantRangeMat },
+    // 中远景柔和青绿山丘
+    { x: -48, y: -5.4, z: -56, r: 34, sx: 1.65, sy: 0.35, sz: 1.25, mat: farHillMat },
+    { x: 48, y: -5.4, z: -54, r: 34, sx: 1.65, sy: 0.35, sz: 1.25, mat: farHillMat },
+    { x: -42, y: -5.2, z: -18, r: 24, sx: 1.5, sy: 0.34, sz: 1.25, mat: midHillMat },
+    { x: 42, y: -5.2, z: -16, r: 25, sx: 1.5, sy: 0.34, sz: 1.25, mat: midHillMat },
   ]) {
-    const hill = new THREE.Mesh(track(new THREE.SphereGeometry(h.r, 18, 12)), h.mat);
-    hill.scale.set(1.6, 0.32, 1.25);
-    hill.position.set(h.x, -5.8, h.z);
+    const hill = new THREE.Mesh(track(new THREE.SphereGeometry(h.r, 20, 14)), h.mat);
+    hill.scale.set(h.sx, h.sy, h.sz);
+    hill.position.set(h.x, h.y, h.z);
     root.add(hill);
   }
 
-  // --- 2. 电影级黄金时刻逆光照明系统 ---
-  const hemiLight = new THREE.HemisphereLight('#ffd8b4', '#7a8a58', 1.45);
+  // 金粉暮霭大气层光带：环绕北侧与左右远山低空，营造温柔黄昏空气感
+  const hazeMat = track(
+    new THREE.MeshBasicMaterial({
+      map: track(createTwilightHazeTexture()),
+      color: '#ffd2a8',
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    }),
+  );
+  const hazeArc = new THREE.Mesh(track(new THREE.CylinderGeometry(66, 66, 19, 32, 1, true, Math.PI * 0.45, Math.PI * 1.1)), hazeMat);
+  hazeArc.position.set(0, 7.2, -10);
+  root.add(hazeArc);
+
+  // --- 2. 电影级黄金时刻逆光照明系统（与暮色杏金/薰衣草分离调色协同）---
+  const hemiLight = new THREE.HemisphereLight('#ffd8b4', '#6e7b64', 1.42);
   root.add(hemiLight);
 
   // 低角度暖橘夕阳主光：从北偏东斜照过来，把老树、秋千和花海镀上一层温柔金边
-  const goldenSunsetKey = new THREE.DirectionalLight('#ffc98a', 2.45);
+  const goldenSunsetKey = new THREE.DirectionalLight('#ffc98a', 2.25);
   goldenSunsetKey.position.set(16, 15, -24);
   goldenSunsetKey.castShadow = true;
-  goldenSunsetKey.shadow.mapSize.set(2048, 2048);
+  goldenSunsetKey.shadow.mapSize.set(1024, 1024);
   goldenSunsetKey.shadow.camera.near = 2;
   goldenSunsetKey.shadow.camera.far = 90;
   goldenSunsetKey.shadow.camera.left = -26;
@@ -437,8 +507,8 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
   root.add(goldenSunsetKey);
   shadowLights.push(goldenSunsetKey);
 
-  // 柔和天空漫反射补光（从前景柔照人物正面，避免逆光下人物变黑脸）
-  const skyFrontFill = new THREE.DirectionalLight('#ffead2', 1.15);
+  // 柔和晚霞淡紫奶白正面补光：保持逆光下 Hinata 与前景花海肤色通透不发黄过曝
+  const skyFrontFill = new THREE.DirectionalLight('#f5e7f2', 1.06);
   skyFrontFill.position.set(-10, 14, 22);
   root.add(skyFrontFill);
 
@@ -571,7 +641,7 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
     }),
   );
 
-  const leavesPerForestTree = 16;
+  const leavesPerForestTree = 18;
   const heroOakLeaves = 78;
   const totalLeafCards = forestTrees.length * leavesPerForestTree + heroOakLeaves;
   const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, totalLeafCards);
@@ -585,17 +655,71 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
   const foliageTones = ['#fff3d6', '#eef0c2', '#d2dc9e', '#a9be86', '#89a374'];
   let leafIdx = 0;
 
-  const forestTrunkGeo = track(new THREE.CylinderGeometry(0.24, 0.44, 6.4, 8));
+  // 远景树采用低矮自然树干 + 3 层蓬松立体树冠团块 + 树叶卡片，彻底告别光秃秃的竖圆柱
+  const forestTrunkGeo = track(new THREE.CylinderGeometry(0.22, 0.4, 3.8, 8));
+  const crownPuffGeo = track(new THREE.IcosahedronGeometry(1.0, 2));
+  const crownLowMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#4e6f4a',
+      emissive: new THREE.Color('#273620'),
+      emissiveIntensity: 0.22,
+      roughness: 0.94,
+    }),
+  );
+  const crownMidMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#739458',
+      emissive: new THREE.Color('#425024'),
+      emissiveIntensity: 0.24,
+      roughness: 0.92,
+    }),
+  );
+  const crownTopMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#b8be6e',
+      emissive: new THREE.Color('#786a2a'),
+      emissiveIntensity: 0.26,
+      roughness: 0.9,
+    }),
+  );
+
   forestTrees.forEach((tr, tIdx) => {
     const ty = getMeadowFloorHeightAt(tr.x, tr.z);
     const trunk = new THREE.Mesh(forestTrunkGeo, barkMat);
-    trunk.position.set(tr.x, ty + 3.0 * tr.scale, tr.z);
+    trunk.position.set(tr.x, ty + 1.85 * tr.scale, tr.z);
+    trunk.rotation.z = ((tIdx % 3) - 1) * 0.05;
     trunk.scale.setScalar(tr.scale);
     trunk.castShadow = true;
     root.add(trunk);
 
+    // 三层交错蓬松树冠轮廓，低至镜头可见高度，塑造柔和林际剪影
+    const canopyGroup = new THREE.Group();
+    canopyGroup.position.set(tr.x, ty, tr.z);
+    root.add(canopyGroup);
+
+    const lowPuff = new THREE.Mesh(crownPuffGeo, crownLowMat);
+    lowPuff.position.set(0, 3.65 * tr.scale, 0);
+    lowPuff.scale.set(2.85 * tr.scale, 1.55 * tr.scale, 2.55 * tr.scale);
+    lowPuff.rotation.y = tIdx * 0.8;
+    canopyGroup.add(lowPuff);
+
+    const midPuffL = new THREE.Mesh(crownPuffGeo, crownMidMat);
+    midPuffL.position.set(-1.15 * tr.scale, 4.7 * tr.scale, 0.35 * tr.scale);
+    midPuffL.scale.set(2.3 * tr.scale, 1.48 * tr.scale, 2.1 * tr.scale);
+    canopyGroup.add(midPuffL);
+
+    const midPuffR = new THREE.Mesh(crownPuffGeo, crownMidMat);
+    midPuffR.position.set(1.1 * tr.scale, 4.55 * tr.scale, -0.3 * tr.scale);
+    midPuffR.scale.set(2.25 * tr.scale, 1.42 * tr.scale, 2.05 * tr.scale);
+    canopyGroup.add(midPuffR);
+
+    const topPuff = new THREE.Mesh(crownPuffGeo, crownTopMat);
+    topPuff.position.set(0.15 * tr.scale, 5.75 * tr.scale, 0);
+    topPuff.scale.set(2.15 * tr.scale, 1.25 * tr.scale, 1.95 * tr.scale);
+    canopyGroup.add(topPuff);
+
     const cx = tr.x;
-    const cy = ty + 6.6 * tr.scale;
+    const cy = ty + 4.75 * tr.scale;
     const cz = tr.z;
     for (let j = 0; j < leavesPerForestTree; j++) {
       const seed = tIdx * 83 + j * 29;
@@ -604,20 +728,20 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
       const u3 = ((Math.sin(seed * 45.164) * 19384.2341) % 1 + 1) % 1;
 
       const theta = u1 * Math.PI * 2;
-      const phi = Math.acos(1 - u2 * 1.4);
-      const rad = (1.3 + u3 * 2.25) * tr.scale;
-      const ox = Math.sin(phi) * Math.cos(theta) * rad * 1.22;
-      const oy = Math.cos(phi) * rad * 0.78;
-      const oz = Math.sin(phi) * Math.sin(theta) * rad * 1.1;
+      const phi = Math.acos(1 - u2 * 1.45);
+      const rad = (1.55 + u3 * 2.15) * tr.scale;
+      const ox = Math.sin(phi) * Math.cos(theta) * rad * 1.28;
+      const oy = Math.cos(phi) * rad * 0.72;
+      const oz = Math.sin(phi) * Math.sin(theta) * rad * 1.15;
 
       dummy.position.set(cx + ox, cy + oy, cz + oz);
       dummy.rotation.set((u2 - 0.5) * 0.6, (u1 - 0.5) * 1.2, (u3 - 0.5) * Math.PI);
-      const s = (0.98 + u2 * 0.58) * tr.scale;
+      const s = (1.02 + u2 * 0.55) * tr.scale;
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
       leafInst.setMatrixAt(leafIdx, dummy.matrix);
 
-      const pIdx = oy > 0.75 ? (j % 2) : oy > -0.3 ? 2 + (j % 2) : 4;
+      const pIdx = oy > 0.65 ? (j % 2) : oy > -0.35 ? 2 + (j % 2) : 4;
       tint.set(foliageTones[pIdx] ?? '#d2dc9e');
       leafInst.setColorAt(leafIdx, tint);
       leafIdx++;
@@ -712,9 +836,10 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
   // 丝绸般温柔斜射透过大树树梢的晚霞金色丁达尔光束
   const sunbeamMat = track(
     new THREE.MeshBasicMaterial({
+      map: track(createMeadowSunbeamTexture()),
       color: '#ffdf9e',
       transparent: true,
-      opacity: 0.085,
+      opacity: 0.13,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -759,7 +884,90 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
   swingPivot.add(swingSeat);
   clickableExhibits.push(swingSeat);
 
-  // --- 7. 树荫野餐毯、野餐篮与点亮的小提灯（营造黄昏安心感）---
+  // --- 7. 树荫挂灯、精致乡间木长椅、野餐毯与提灯（拉满黄昏治愈陪伴感）---
+  const moteTex = track(createGlowMoteTexture());
+
+  // 挂在大橡树左枝桠下随风轻晃的暖黄和风纸灯笼（不挡玩家与 Hinata 视线）
+  const hangingLanternPivot = new THREE.Group();
+  hangingLanternPivot.position.set(MEADOW_TREE_SPEC.x - 1.35, oakY + 5.15, MEADOW_TREE_SPEC.z + 0.65);
+  root.add(hangingLanternPivot);
+
+  const paperCord = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.018, 0.018, 1.35, 6)),
+    ropeMat,
+  );
+  paperCord.position.y = -0.68;
+  hangingLanternPivot.add(paperCord);
+
+  const paperLanternWood = track(new THREE.MeshStandardMaterial({ color: '#5c3c28', roughness: 0.78 }));
+  const paperLanternGlowMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#fff4cf',
+      emissive: new THREE.Color('#ffbe58'),
+      emissiveIntensity: 1.85,
+      roughness: 0.6,
+    }),
+  );
+  const paperLanternTop = new THREE.Mesh(track(new THREE.CylinderGeometry(0.16, 0.18, 0.07, 10)), paperLanternWood);
+  paperLanternTop.position.y = -1.36;
+  const paperLanternBody = new THREE.Mesh(track(new THREE.SphereGeometry(0.26, 14, 10)), paperLanternGlowMat);
+  paperLanternBody.scale.set(1.0, 1.28, 1.0);
+  paperLanternBody.position.y = -1.66;
+  const paperLanternBottom = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.12, 0.06, 10)), paperLanternWood);
+  paperLanternBottom.position.y = -1.98;
+  const paperLanternHalo = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(1.75, 1.75)),
+    track(
+      new THREE.MeshBasicMaterial({
+        map: moteTex,
+        color: '#ffd27a',
+        transparent: true,
+        opacity: 0.68,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    ),
+  );
+  paperLanternHalo.position.set(0, -1.66, 0.18);
+  const hangingLanternLight = new THREE.PointLight('#ffca72', 3.6, 12, 1.55);
+  hangingLanternLight.position.y = -1.66;
+  hangingLanternPivot.add(paperLanternTop, paperLanternBody, paperLanternBottom, paperLanternHalo, hangingLanternLight);
+
+  // 秋千右侧斜向摆放的精致乡间木长椅（留白通透，不挡路也不挡 Hinata）
+  const benchX = 3.55;
+  const benchZ = -6.85;
+  const benchGroup = new THREE.Group();
+  benchGroup.position.set(benchX, getMeadowFloorHeightAt(benchX, benchZ), benchZ);
+  benchGroup.rotation.y = -0.52;
+  root.add(benchGroup);
+
+  const benchWoodMat = track(new THREE.MeshStandardMaterial({ color: '#9e6f49', roughness: 0.8 }));
+  const benchFrameMat = track(new THREE.MeshStandardMaterial({ color: '#563c2b', roughness: 0.72, metalness: 0.12 }));
+  for (const sz of [-0.14, 0.14]) {
+    const slat = new THREE.Mesh(track(new THREE.BoxGeometry(1.85, 0.07, 0.22)), benchWoodMat);
+    slat.position.set(0, 0.48, sz);
+    slat.castShadow = true;
+    slat.receiveShadow = true;
+    benchGroup.add(slat);
+  }
+  for (const by of [0.76, 1.02]) {
+    const backSlat = new THREE.Mesh(track(new THREE.BoxGeometry(1.85, 0.16, 0.06)), benchWoodMat);
+    backSlat.position.set(0, by, -0.32 - (by - 0.76) * 0.24);
+    backSlat.rotation.x = -0.2;
+    backSlat.castShadow = true;
+    benchGroup.add(backSlat);
+  }
+  for (const lx of [-0.78, 0.78]) {
+    const legF = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 0.5, 0.08)), benchFrameMat);
+    legF.position.set(lx, 0.24, 0.2);
+    const legB = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 1.08, 0.08)), benchFrameMat);
+    legB.position.set(lx, 0.52, -0.26);
+    legB.rotation.x = -0.14;
+    const arm = new THREE.Mesh(track(new THREE.BoxGeometry(0.09, 0.07, 0.54)), benchFrameMat);
+    arm.position.set(lx, 0.66, -0.02);
+    benchGroup.add(legF, legB, arm);
+  }
+
   const blanketX = -0.15;
   const blanketZ = -6.7;
   const blanketY = getMeadowFloorHeightAt(blanketX, blanketZ);
@@ -806,71 +1014,137 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
   lanternCap.position.set(0.62, 0.39, 0.35);
   picnicCorner.add(lanternBase, lanternGlass, lanternCap);
 
-  // --- 8. 无边连绵的夕阳柔光花海（460 片轻盈花浪 InstancedMesh + 点缀高清手绘百合）---
-  const airyFlowerTex = track(createAiryFlowerSeaTexture());
-  const flowerSeaGeo = track(new THREE.PlaneGeometry(2.35, 1.85));
-  flowerSeaGeo.translate(0, 0.72, 0);
-  const flowerSeaMat = track(
+  // --- 8. 吉卜力/新海诚黄金时刻手绘柔美花坡（~260 簇有机曲线花带 + GPU 零开销顶点风浪）---
+  const windTimeUniform = { value: 0 };
+  const cosmosTex = track(loadAnimeNpcTexture(texLoader, './art/env/meadow-cosmos.png?v=2'));
+  const goldGrassTex = track(loadAnimeNpcTexture(texLoader, './art/env/meadow-grass-gold.png?v=2'));
+
+  // 精巧收敛的平面尺寸（宽 1.25~1.65，高 0.95~1.35），底部锚地不悬空
+  const flowerClumpGeo = track(new THREE.PlaneGeometry(1.42, 1.12, 2, 4));
+  flowerClumpGeo.translate(0, 0.52, 0);
+
+  const cosmosMat = track(
     new THREE.MeshStandardMaterial({
-      map: airyFlowerTex,
-      alphaTest: 0.14,
-      emissiveMap: airyFlowerTex,
-      emissive: new THREE.Color('#ffe0ad'),
-      emissiveIntensity: 0.28,
-      roughness: 0.82,
+      map: cosmosTex,
+      alphaTest: 0.22,
+      emissiveMap: cosmosTex,
+      emissive: new THREE.Color('#ffecd0'),
+      emissiveIntensity: 0.24,
+      roughness: 0.84,
       side: THREE.DoubleSide,
     }),
   );
+  applyGpuWindSway(cosmosMat, windTimeUniform, 0.14, 'meadow-cosmos-wind');
 
-  const flowerWaveEntries: FlowerWaveEntry[] = [];
-  for (let i = 0; i < 520; i++) {
-    const u1 = ((Math.sin((i + 1) * 19.73) * 43758.5453) % 1 + 1) % 1;
-    const u2 = ((Math.sin((i + 1) * 53.17) * 24634.6345) % 1 + 1) % 1;
-    const u3 = ((Math.sin((i + 1) * 89.41) * 19384.2341) % 1 + 1) % 1;
+  const goldGrassMat = track(
+    new THREE.MeshStandardMaterial({
+      map: goldGrassTex,
+      alphaTest: 0.22,
+      emissiveMap: goldGrassTex,
+      emissive: new THREE.Color('#ffe09e'),
+      emissiveIntensity: 0.26,
+      roughness: 0.86,
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyGpuWindSway(goldGrassMat, windTimeUniform, 0.17, 'meadow-gold-grass-wind');
 
-    const fx = (u1 - 0.5) * 34.0;
-    const fz = -20.5 + u2 * 39.0;
+  const cosmosEntries: FlowerPlacement[] = [];
+  const goldGrassEntries: FlowerPlacement[] = [];
 
-    // 柔和留出中间很窄的自然步径和老树下野餐小空地，其余整片山坡连成真正的花毯海洋
+  const canPlaceClump = (fx: number, fz: number): boolean => {
+    // 出生点正前方保留开阔夕阳草坡呼吸空间，绝不把贴纸糊在镜头脸上
+    if (fz > 10.6 && Math.abs(fx) < 5.6) {
+      return false;
+    }
+    // 沿石板小路留出清澈通透的视线走廊
     const pathX = Math.sin(((12.6 - fz) / 15.6) * Math.PI * 1.2) * 0.95;
-    if (fz > -3.2 && fz < 14.5 && Math.abs(fx - pathX) < 1.35) {
-      continue;
+    if (fz > -5.2 && fz < 14.8 && Math.abs(fx - pathX) < 2.25) {
+      return false;
     }
-    if (Math.hypot(fx - 0.25, fz - -6.7) < 3.15) {
-      continue;
+    // 老树、Hinata、野餐毯、秋千与木长椅周围保持温柔开阔的草地空地
+    if (Math.hypot(fx - 0.1, fz - -6.4) < 4.15) {
+      return false;
     }
+    if (Math.hypot(fx - benchX, fz - benchZ) < 2.15) {
+      return false;
+    }
+    return true;
+  };
 
-    const fy = getMeadowFloorHeightAt(fx, fz);
-    const scale = 0.72 + u3 * 0.58;
-    flowerWaveEntries.push({
-      x: fx,
-      y: fy - 0.04,
-      z: fz,
-      rotY: (u3 - 0.5) * 0.85,
-      scaleX: scale * (0.95 + u1 * 0.25),
-      scaleY: scale * (0.78 + u2 * 0.28),
-      phase: fx * 0.22 + fz * 0.16,
+  // 有机曲线花带分布中心（沿小路左右与山坡起伏聚落成画意花丛）
+  const organicDrifts: Array<{ cx: number; cz: number; rx: number; rz: number; count: number; cosmosRatio: number }> = [
+    { cx: -6.4, cz: 7.4, rx: 4.0, rz: 3.6, count: 44, cosmosRatio: 0.56 },
+    { cx: 6.6, cz: 7.0, rx: 4.1, rz: 3.5, count: 44, cosmosRatio: 0.52 },
+    { cx: -7.8, cz: -0.6, rx: 4.4, rz: 4.2, count: 48, cosmosRatio: 0.62 },
+    { cx: 7.8, cz: -0.8, rx: 4.4, rz: 4.2, count: 48, cosmosRatio: 0.58 },
+    { cx: -8.2, cz: -10.2, rx: 4.8, rz: 4.6, count: 46, cosmosRatio: 0.55 },
+    { cx: 8.4, cz: -10.8, rx: 4.8, rz: 4.6, count: 46, cosmosRatio: 0.5 },
+    { cx: 0.2, cz: -15.4, rx: 7.5, rz: 3.2, count: 36, cosmosRatio: 0.48 },
+  ];
+
+  let seedCursor = 1;
+  for (const drift of organicDrifts) {
+    for (let j = 0; j < drift.count; j++) {
+      seedCursor++;
+      const u1 = ((Math.sin(seedCursor * 19.73) * 43758.5453) % 1 + 1) % 1;
+      const u2 = ((Math.sin(seedCursor * 53.17) * 24634.6345) % 1 + 1) % 1;
+      const u3 = ((Math.sin(seedCursor * 89.41) * 19384.2341) % 1 + 1) % 1;
+      const u4 = ((Math.sin(seedCursor * 127.63) * 31415.9265) % 1 + 1) % 1;
+
+      const angle = u1 * Math.PI * 2;
+      const radial = Math.sqrt(u2);
+      const fx = drift.cx + Math.cos(angle) * radial * drift.rx;
+      const fz = drift.cz + Math.sin(angle) * radial * drift.rz;
+      if (!canPlaceClump(fx, fz)) {
+        continue;
+      }
+
+      const fy = getMeadowFloorHeightAt(fx, fz);
+      const scaleX = 0.88 + u3 * 0.28; // 实际宽度 1.25 ~ 1.65
+      const scaleY = 0.85 + u4 * 0.35; // 实际高度 0.95 ~ 1.35
+      const entry: FlowerPlacement = {
+        x: fx,
+        y: fy - 0.03,
+        z: fz,
+        rotY: (u3 - 0.5) * 1.15,
+        scaleX,
+        scaleY,
+      };
+      if (u4 < drift.cosmosRatio) {
+        cosmosEntries.push(entry);
+      } else {
+        goldGrassEntries.push(entry);
+      }
+    }
+  }
+
+  const buildFlowerInstancedLayer = (
+    entries: readonly FlowerPlacement[],
+    mat: THREE.MeshStandardMaterial,
+    tints: readonly string[],
+  ): void => {
+    const inst = track(new THREE.InstancedMesh(flowerClumpGeo, mat, Math.max(1, entries.length)));
+    entries.forEach((f, idx) => {
+      dummy.position.set(f.x, f.y, f.z);
+      dummy.rotation.set(-0.07, f.rotY, 0);
+      dummy.scale.set(f.scaleX, f.scaleY, 1);
+      dummy.updateMatrix();
+      inst.setMatrixAt(idx, dummy.matrix);
+      tint.set(tints[idx % tints.length]!);
+      inst.setColorAt(idx, tint);
     });
-  }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) {
+      inst.instanceColor.needsUpdate = true;
+    }
+    root.add(inst);
+  };
 
-  const flowerSeaInst = new THREE.InstancedMesh(flowerSeaGeo, flowerSeaMat, flowerWaveEntries.length);
-  const flowerTints = ['#fffaf0', '#fff0d8', '#ffe6d8', '#fdf6e4', '#ffebd2'];
-  flowerWaveEntries.forEach((f, idx) => {
-    dummy.position.set(f.x, f.y, f.z);
-    dummy.rotation.set(-0.08, f.rotY, 0);
-    dummy.scale.set(f.scaleX, f.scaleY, 1);
-    dummy.updateMatrix();
-    flowerSeaInst.setMatrixAt(idx, dummy.matrix);
-    tint.set(flowerTints[idx % flowerTints.length]!);
-    flowerSeaInst.setColorAt(idx, tint);
-  });
-  flowerSeaInst.instanceMatrix.needsUpdate = true;
-  if (flowerSeaInst.instanceColor) {
-    flowerSeaInst.instanceColor.needsUpdate = true;
-  }
-  root.add(flowerSeaInst);
+  buildFlowerInstancedLayer(cosmosEntries, cosmosMat, ['#ffffff', '#fff6ec', '#ffefe6']);
+  buildFlowerInstancedLayer(goldGrassEntries, goldGrassMat, ['#fff8e4', '#ffefc6', '#f8ebd0']);
 
-  // 在树荫旁与花海前景错落点缀几簇高清手绘黄白百合增加精致度
+  // 在老树侧边与坡缘远景轻点几簇手绘百合增添层次（远离出生点前景与通道）
   const lilyTex = track(loadAnimeNpcTexture(texLoader, './art/env/church-lilies.png'));
   const lilyMat = track(
     new THREE.MeshStandardMaterial({
@@ -878,31 +1152,30 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
       alphaTest: 0.24,
       emissiveMap: lilyTex,
       emissive: new THREE.Color('#ffe4ad'),
-      emissiveIntensity: 0.26,
+      emissiveIntensity: 0.24,
       roughness: 0.78,
       side: THREE.DoubleSide,
     }),
   );
-  const lilyGeo = track(new THREE.PlaneGeometry(1.45, 1.45));
+  applyGpuWindSway(lilyMat, windTimeUniform, 0.1, 'meadow-lily-wind');
+  const lilyGeo = track(new THREE.PlaneGeometry(1.25, 1.25, 1, 3));
   for (const lp of [
-    { x: -3.6, z: -5.4, s: 0.92 },
-    { x: 3.4, z: -6.2, s: 0.88 },
-    { x: -4.8, z: 2.2, s: 1.02 },
-    { x: 4.5, z: 1.4, s: 0.95 },
-    { x: -3.2, z: 7.4, s: 0.9 },
-    { x: 3.6, z: 8.2, s: 0.96 },
+    { x: -4.2, z: -5.6, s: 0.88 },
+    { x: 4.8, z: -6.4, s: 0.86 },
+    { x: -6.0, z: 1.8, s: 0.92 },
+    { x: 5.8, z: 1.2, s: 0.9 },
   ]) {
     const ly = getMeadowFloorHeightAt(lp.x, lp.z);
     const lm = new THREE.Mesh(lilyGeo, lilyMat);
-    lm.position.set(lp.x, ly + 0.56 * lp.s, lp.z);
+    lm.position.set(lp.x, ly + 0.54 * lp.s, lp.z);
     lm.scale.setScalar(lp.s);
-    lm.rotation.x = -0.08;
+    lm.rotation.x = -0.07;
     root.add(lm);
   }
 
-  // --- 9. 黑长直青梅竹马 Hinata & 质朴木路标传送点（画面里绝不插破坏意境的荧光水晶与满屏黑条）---
+  // --- 9. 专属黑长直青梅竹马 Hinata & 质朴木路标传送点（画面里绝不插破坏意境的荧光水晶与满屏黑条）---
   const shadowBlobTex = track(createShadowBlobTexture());
-  const friendTex = track(loadAnimeNpcTexture(texLoader, './art/npc-shinoaki.png?v=6'));
+  const friendTex = track(loadAnimeNpcTexture(texLoader, './art/npc-hinata.png?v=1'));
 
   for (const exhibit of MEADOW_EXHIBITS) {
     const floorY = getMeadowFloorHeightAt(exhibit.x, exhibit.z);
@@ -1066,9 +1339,8 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
     });
   }
 
-  // --- 10. 黄金时刻晚霞光尘、蒲公英绒毛与初暮微弱萤火虫 ---
-  const moteTex = track(createGlowMoteTexture());
-  const moteCount = 240;
+  // --- 10. 黄金时刻晚霞光尘、金色蒲公英绒毛与初暮萤火虫（清爽高效粒子数）---
+  const moteCount = 110;
   const motePos = new Float32Array(moteCount * 3);
   const motePhase = new Float32Array(moteCount);
   for (let i = 0; i < moteCount; i++) {
@@ -1092,6 +1364,39 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
           size: 0.24,
           transparent: true,
           opacity: 0.78,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      ),
+    ),
+  );
+
+  // 随晚风缓缓飘散的金色蒲公英绒毛（42 朵星状柔羽）
+  const fluffTex = track(createDandelionFluffTexture());
+  const fluffCount = 42;
+  const fluffPos = new Float32Array(fluffCount * 3);
+  const fluffPhase = new Float32Array(fluffCount);
+  for (let i = 0; i < fluffCount; i++) {
+    const r1 = ((Math.sin((i + 7) * 21.13) * 43758.5453) % 1 + 1) % 1;
+    const r2 = ((Math.sin((i + 7) * 59.41) * 24634.6345) % 1 + 1) % 1;
+    const r3 = ((Math.sin((i + 7) * 37.89) * 19384.2341) % 1 + 1) % 1;
+    fluffPos[i * 3] = (r1 - 0.5) * 26;
+    fluffPos[i * 3 + 1] = 1.0 + r2 * 6.8;
+    fluffPos[i * 3 + 2] = -15 + r3 * 33;
+    fluffPhase[i] = r1 * Math.PI * 2;
+  }
+  const fluffGeo = track(new THREE.BufferGeometry());
+  fluffGeo.setAttribute('position', new THREE.BufferAttribute(fluffPos, 3));
+  root.add(
+    new THREE.Points(
+      fluffGeo,
+      track(
+        new THREE.PointsMaterial({
+          map: fluffTex,
+          color: '#fff1c4',
+          size: 0.42,
+          transparent: true,
+          opacity: 0.84,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         }),
@@ -1128,9 +1433,8 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
   );
   root.add(new THREE.Points(fireflyGeo, fireflyMat));
 
-  // --- 动态风吹花浪、秋千摆荡、萤火微闪与暖灯呼吸 ---
+  // --- 动态风吹花浪（GPU 着色器零 CPU 耗时）、秋千摆荡、萤火微闪与暖灯呼吸 ---
   let swingBoost = 0;
-  let waveTick = 0;
 
   const update = (
     dt: number,
@@ -1140,6 +1444,9 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
     playerPos?: THREE.Vector3,
     hoveredExhibitId?: string | null,
   ): void => {
+    // 每帧仅更新单个时间 uniform，由 GPU 顶点着色器丝滑驱动整片花坡风浪
+    windTimeUniform.value = elapsed;
+
     for (const cl of cloudGroups) {
       cl.group.position.x += dt * cl.speed;
       if (cl.group.position.x > 68) {
@@ -1147,44 +1454,33 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
       }
     }
 
-    // 提灯温暖微闪
+    // 提灯与枝桠纸灯笼温暖微闪、夕阳丁达尔光束与落日光轮呼吸感
     lanternLight.intensity = 4.9 + Math.sin(elapsed * 3.2) * 0.35;
+    hangingLanternLight.intensity = 3.5 + Math.sin(elapsed * 2.6 + 1.1) * 0.32;
+    hangingLanternPivot.rotation.z = Math.sin(elapsed * 1.15 + 0.4) * 0.085;
+    hangingLanternPivot.rotation.x = Math.cos(elapsed * 0.88) * 0.045;
+    sunbeamMat.opacity = 0.125 + Math.sin(elapsed * 0.72) * 0.016;
+    const sunPulse = 1 + Math.sin(elapsed * 0.55) * 0.03;
+    sunSprite.scale.set(sunPulse, sunPulse, 1);
 
     // 秋千悠闲前后摆荡
     const nearSwing = nearestExhibitId === 'meadow-swing' || hoveredExhibitId === 'meadow-swing';
     swingBoost += ((nearSwing ? 0.14 : 0) - swingBoost) * Math.min(1, dt * 2.4);
     swingPivot.rotation.x = Math.sin(elapsed * 1.25) * (0.12 + swingBoost);
 
-    // 整片花海像晚风拂过的海浪一样连贯涌动（每帧轻量更新矩阵）
-    waveTick += dt;
-    if (waveTick >= 0.032) {
-      waveTick = 0;
-      for (let i = 0; i < flowerWaveEntries.length; i++) {
-        const f = flowerWaveEntries[i]!;
-        const wave = Math.sin(elapsed * 1.45 + f.phase) * 0.14;
-        dummy.position.set(f.x, f.y, f.z);
-        dummy.rotation.set(-0.08 + wave * 0.35, f.rotY, wave);
-        dummy.scale.set(f.scaleX, f.scaleY, 1);
-        dummy.updateMatrix();
-        flowerSeaInst.setMatrixAt(i, dummy.matrix);
-      }
-      flowerSeaInst.instanceMatrix.needsUpdate = true;
-    }
-
-    // 青梅竹马与交互点
+    // 青梅竹马 Hinata（自然柔和的呼吸伸缩与微风轻摆，告别僵硬纸片漂浮）与交互点
     for (const item of animatedExhibits) {
       const isNear = item.exhibit.id === nearestExhibitId;
       const isHover = item.exhibit.id === hoveredExhibitId;
       if (item.isNpc) {
-        const breath = Math.sin(elapsed * 2.0);
-        item.mesh.position.y = item.baseY + breath * 0.022;
         const dist = playerPos
           ? Math.hypot(playerPos.x - item.exhibit.x, playerPos.z - item.exhibit.z)
           : 99;
         const desiredSign = playerPos && dist < 8.5 ? (playerPos.x < item.exhibit.x ? -1 : 1) : 1;
-        item.facingSign = (item.facingSign ?? 1) + (desiredSign - (item.facingSign ?? 1)) * Math.min(1, dt * 6);
-        const sx = (item.facingSign >= 0 ? 1 : -1) * (1 - breath * 0.01);
-        item.mesh.scale.set(sx, 1 + breath * 0.015, 1);
+        item.facingSign = desiredSign;
+        item.mesh.position.y = item.baseY;
+        item.mesh.rotation.z = 0;
+        item.mesh.scale.set(desiredSign, 1, 1);
 
         const showUi = dist < 8.5 || isNear || isHover;
         if (item.tagMat) {
@@ -1217,6 +1513,22 @@ export function buildMeadowWorld(scene: THREE.Scene): RealmWorld {
         attr.setXYZ(i, mx, my, mz);
       }
       attr.needsUpdate = true;
+    }
+
+    // 金色蒲公英绒毛随晚风优雅飘散起伏
+    const flAttr = fluffGeo.getAttribute('position');
+    if (flAttr instanceof THREE.BufferAttribute) {
+      for (let i = 0; i < fluffCount; i++) {
+        const ph = fluffPhase[i] ?? 0;
+        let fx = flAttr.getX(i) + (0.48 + Math.sin(elapsed * 0.9 + ph) * 0.22) * dt;
+        let fy = flAttr.getY(i) + Math.sin(elapsed * 1.25 + ph) * 0.18 * dt;
+        let fz = flAttr.getZ(i) + (0.24 + Math.cos(elapsed * 0.65 + ph) * 0.12) * dt;
+        if (fx > 14) fx = -14;
+        if (fz > 18) fz = -15;
+        if (fy < 0.8) fy = 6.5;
+        flAttr.setXYZ(i, fx, fy, fz);
+      }
+      flAttr.needsUpdate = true;
     }
 
     // 初暮萤火虫轻轻上下浮游闪烁

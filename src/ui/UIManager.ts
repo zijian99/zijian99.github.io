@@ -1,5 +1,4 @@
 import { createFF7PortraitDataUrl } from '../art/churchTextures';
-import { createProjectBannerDataUrl } from '../art/pixelTextures';
 import { createRemakePortraitDataUrl } from '../art/sakuraTextures';
 import { PORTFOLIO_DATA, type ProjectItem } from '../data/portfolio';
 import { CHURCH_DIALOGUES } from '../world/churchLayout';
@@ -27,15 +26,22 @@ const NPC_PORTRAIT_FILES: Record<string, string> = {
   tifa: './art/npc-tifa-portrait.png?v=6',
   zack: './art/npc-zack-portrait.png?v=6',
   shinoaki: './art/npc-shinoaki-portrait.png?v=6',
-  hinata: './art/npc-shinoaki-portrait.png?v=6',
+  hinata: './art/npc-hinata-portrait.png?v=1',
   nanako: './art/npc-nanako-portrait.png?v=6',
   eiko: './art/npc-eiko-portrait.png?v=6',
 };
+
+const QUEST_HALL_LABELS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'arcane-library-skills', label: 'Skills Grimoire' },
+  { id: 'royal-throne-about', label: 'Creator Chronicle' },
+  { id: 'crystal-waystone-contact', label: 'Contact Waystone' },
+];
 
 export interface UIActions {
   onStartExplore: () => void;
   onSwitchRealm: (target: RealmId) => void;
   onTeleportToExhibit: (exhibit: PalaceExhibit) => void;
+  onWalkToExhibit?: (exhibit: PalaceExhibit) => void;
   onInteractCurrent: () => void;
   onCycleQuality: () => GraphicsQuality;
   onCycleCharacter: () => HeroSkin;
@@ -46,6 +52,13 @@ export interface UIActions {
   onPlayCursor: () => void;
   onPlayClose: () => void;
   onPlayDialogueBlip: () => void;
+}
+
+function formatQualityLabel(quality: GraphicsQuality): string {
+  if (quality === 'medium') {
+    return 'MED';
+  }
+  return quality.toUpperCase();
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -95,16 +108,23 @@ function createSafeLink(label: string, rawUrl: string | undefined, primary = fal
 export class UIManager {
   private readonly root: HTMLElement;
   private readonly actions: UIActions;
-  private readonly bannerCache = new Map<string, string>();
+  private readonly projectIds = new Set<string>(PORTFOLIO_DATA.projects.map((p) => p.id));
 
   private readonly titleScreen: HTMLElement;
   private readonly portraitImg: HTMLImageElement;
   private readonly heroBtn: HTMLButtonElement;
   private readonly progressText: HTMLElement;
+  private readonly visionsText: HTMLElement;
   private readonly progressFill: HTMLElement;
   private readonly qualityBtn: HTMLButtonElement;
   private readonly bgmInput: HTMLInputElement;
   private readonly soundBtn: HTMLButtonElement;
+  private readonly hideUiBtn: HTMLButtonElement;
+  private readonly hudWhisperEl: HTMLButtonElement;
+  private readonly questLogEl: HTMLElement;
+  private readonly questCountEl: HTMLElement;
+  private readonly questToggleBtn: HTMLButtonElement;
+  private readonly questListEl: HTMLElement;
   private readonly zoneBanner: HTMLElement;
   private readonly zoneNameEl: HTMLElement;
   private readonly zoneSubEl: HTMLElement;
@@ -124,10 +144,15 @@ export class UIManager {
   private readonly dialogueTextEl: HTMLElement;
   private readonly dialogueChoicesEl: HTMLElement;
   private readonly dialoguePageEl: HTMLElement;
+  private readonly dialogueCaretEl: HTMLElement;
+  private readonly dialogueNextBtn: HTMLButtonElement;
   private readonly modalBackdrop: HTMLElement;
   private readonly modalCard: HTMLElement;
   private readonly drawerBackdrop: HTMLElement;
   private readonly drawerBody: HTMLElement;
+  private readonly codexProgressLabel: HTMLElement;
+  private readonly codexPips: HTMLElement[] = [];
+  private readonly masteryBannerEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly realmFadeEl: HTMLElement;
   private readonly mobileControls: HTMLElement;
@@ -139,10 +164,20 @@ export class UIManager {
   private readonly remakePortraitCache = new Map<string, string>();
 
   private titleOpen = true;
+  private hudHidden = false;
+  private questCollapsed = false;
   private modalOpen = false;
   private drawerOpen = false;
   private dialogueOpen = false;
   private dialogueIndex = 0;
+  private dialogueFullChars: string[] = [];
+  private dialogueTypedLen = 0;
+  private dialogueTypingTimer: number | null = null;
+  private masteryShown = false;
+  private masteryVisible = false;
+  private lastPromptX = Number.NaN;
+  private lastPromptY = Number.NaN;
+  private lastPromptLabel = '';
   private currentZoneId = '';
   private zoneBannerTimer: number | null = null;
   private toastTimer: number | null = null;
@@ -153,8 +188,9 @@ export class UIManager {
     this.root = root;
     this.root.classList.add('title-active');
     this.actions = actions;
+    this.questCollapsed = typeof window !== 'undefined' && window.innerWidth <= 960;
 
-    // --- 1. Authentic Yoshitaka Amano / Final Fantasy Resonance Title Screen ---
+    // --- 1. 电影感半透明 HD-2D 标题幕（背后透出实时 3D 星辉圣殿） ---
     this.titleScreen = el('div', 'title-screen');
     const heroWrap = el('div', 'title-hero-wrap');
 
@@ -166,6 +202,7 @@ export class UIManager {
 
     const wordmark = el('div', 'title-wordmark');
     wordmark.append(
+      el('div', 'title-eyebrow', PORTFOLIO_DATA.palaceSubtitle),
       el(
         'h1',
         'title-ff-line',
@@ -181,19 +218,19 @@ export class UIManager {
     );
 
     const titleMenu = el('div', 'title-menu');
-    const enterBtn = el('button', 'title-cmd');
+    const enterBtn = el('button', 'title-cmd title-cmd--primary');
     enterBtn.type = 'button';
-    enterBtn.append(el('span', 'title-cmd-diamond', '✦'), el('span', undefined, 'ENTER STARLIGHT PLAZA'));
+    enterBtn.append(el('span', 'title-cmd-diamond', '✦'), el('span', undefined, 'BEGIN EXPLORATION'));
     enterBtn.addEventListener('click', () => {
       this.dismissTitle();
       this.actions.onStartExplore();
     });
 
-    const quickBtn = el('button', 'title-cmd');
+    const quickBtn = el('button', 'title-cmd title-cmd--secondary');
     quickBtn.type = 'button';
     quickBtn.append(
       el('span', 'title-cmd-diamond', '✦'),
-      el('span', undefined, `QUICK PROJECT LIST (${PORTFOLIO_DATA.projects.length})`),
+      el('span', undefined, `PORTFOLIO CODEX (${PORTFOLIO_DATA.projects.length})`),
     );
     quickBtn.addEventListener('click', () => {
       this.dismissTitle();
@@ -212,13 +249,14 @@ export class UIManager {
     };
     addHint('WASD / Click', 'Move');
     addHint('Shift', 'Dash');
-    addHint('E / Click', 'Open Shrine');
+    addHint('E / Click', 'Inspect Shrine');
+    addHint('H', 'Photo Mode');
     heroWrap.append(titleControls);
 
     this.titleScreen.append(heroWrap);
     this.root.append(this.titleScreen);
 
-    // --- 2. Top HUD Bar (FF Resonance 45° Diamond Hero Portrait + Sleek Command Ribbon) ---
+    // --- 2. 顶部精简 HUD（左侧 45° 菱形立绘与进度铭牌 + 右侧鎏金快捷操作栏） ---
     const hudTop = el('div', 'hud-top');
     const partyUnit = el('div', 'hud-party-unit');
 
@@ -235,50 +273,66 @@ export class UIManager {
 
     const statusPlate = el('div', 'ff-panel hud-status-plate');
     const statusHead = el('div', 'hud-status-head');
+    const brandName = el('div', 'hud-brand-name');
+    brandName.append(
+      document.createTextNode(`${PORTFOLIO_DATA.owner.name} `),
+      el('span', 'hud-brand-handle', `@${PORTFOLIO_DATA.owner.handle}`),
+    );
     statusHead.append(
-      el('div', 'hud-brand-name', `${PORTFOLIO_DATA.owner.name} · @${PORTFOLIO_DATA.owner.handle}`),
+      brandName,
       el('span', 'hud-brand-class', 'LV 99'),
     );
 
     const barRow = el('div', 'hud-bar-row');
-    this.progressText = el('span', undefined, `VISIONS 0/${PALACE_EXHIBITS.length}`);
+    this.progressText = el('span', 'hud-progress-label', `PROJECTS 0/${PORTFOLIO_DATA.projects.length}`);
     const barTrack = el('div', 'hud-bar-track');
     this.progressFill = el('div', 'hud-bar-fill');
     this.progressFill.style.width = '0%';
     barTrack.append(this.progressFill);
-    barRow.append(this.progressText, barTrack);
+    this.visionsText = el('span', 'hud-visions-count', `0/${PALACE_EXHIBITS.length}`);
+    this.visionsText.title = 'Total sanctuary visions discovered';
+    barRow.append(this.progressText, barTrack, this.visionsText);
 
     statusPlate.append(statusHead, barRow);
     partyUnit.append(diamondFrame, statusPlate);
     hudTop.append(partyUnit);
 
     const hudActions = el('div', 'hud-actions');
-    const projectsBtn = el('button', 'ff-btn ff-btn--primary', `✦ Projects (${PORTFOLIO_DATA.projects.length})`);
+    const projectsBtn = el(
+      'button',
+      'ff-btn ff-btn--primary hud-codex-btn',
+      `✦ Portfolio Codex (${PORTFOLIO_DATA.projects.length})`,
+    );
     projectsBtn.type = 'button';
     projectsBtn.addEventListener('click', () => {
       this.actions.onPlayCursor();
       this.toggleDrawer();
     });
 
-    this.heroBtn = el('button', 'ff-btn ff-btn--ghost', 'Hero: Azure');
-    this.heroBtn.type = 'button';
-    this.heroBtn.addEventListener('click', () => {
-      const nextSkin = this.actions.onCycleCharacter();
-      this.applyHeroSkin(nextSkin);
-    });
-
-    const mapBtn = el('button', 'ff-btn ff-btn--ghost', 'Map');
+    const mapBtn = el('button', 'ff-btn ff-btn--ghost hud-map-btn', 'Map');
     mapBtn.type = 'button';
+    mapBtn.title = 'Toggle World Map [M]';
     mapBtn.addEventListener('click', () => {
       this.actions.onPlayCursor();
       this.toggleMinimap();
     });
 
-    this.qualityBtn = el('button', 'ff-btn ff-btn--ghost', `GFX: ${initialQuality.toUpperCase()}`);
+    const utilityBar = el('div', 'ff-panel hud-utility-bar');
+
+    this.heroBtn = el('button', 'ff-btn ff-btn--mini', 'Hero');
+    this.heroBtn.type = 'button';
+    this.heroBtn.title = 'Switch Hero [C]';
+    this.heroBtn.addEventListener('click', () => {
+      const nextSkin = this.actions.onCycleCharacter();
+      this.applyHeroSkin(nextSkin);
+    });
+
+    this.qualityBtn = el('button', 'ff-btn ff-btn--mini', `GFX ${formatQualityLabel(initialQuality)}`);
     this.qualityBtn.type = 'button';
+    this.qualityBtn.title = 'Cycle Graphics Quality';
     this.qualityBtn.addEventListener('click', () => {
       const next = this.actions.onCycleQuality();
-      this.qualityBtn.textContent = `GFX: ${next.toUpperCase()}`;
+      this.qualityBtn.textContent = `GFX ${formatQualityLabel(next)}`;
       this.showToast(`Graphics: ${next.toUpperCase()}`);
     });
 
@@ -292,29 +346,80 @@ export class UIManager {
         return;
       }
       const trackName = this.actions.onLoadBgmFile(file);
-      this.soundBtn.textContent = 'AUDIO: ON';
+      this.soundBtn.textContent = '♪ ON';
       this.showToast(`♪ ${this.activeRealm.name}: ${trackName}`);
       this.bgmInput.value = '';
     });
 
-    const bgmBtn = el('button', 'ff-btn ff-btn--ghost', '♪ BGM');
+    const bgmBtn = el('button', 'ff-btn ff-btn--mini', 'BGM');
     bgmBtn.type = 'button';
-    bgmBtn.title = 'Load an MP3/OGG/WAV OST for this map (or drop palace.mp3 / church.mp3 / sakura.mp3 into public/audio/)';
+    bgmBtn.title = 'Load an MP3/OGG/WAV OST for this realm';
     bgmBtn.addEventListener('click', () => {
       this.actions.onPlayCursor();
       this.bgmInput.click();
     });
 
-    this.soundBtn = el('button', 'ff-btn ff-btn--ghost', 'AUDIO: ON');
+    this.soundBtn = el('button', 'ff-btn ff-btn--mini', '♪ ON');
     this.soundBtn.type = 'button';
+    this.soundBtn.title = 'Toggle Audio';
     this.soundBtn.addEventListener('click', () => {
       const on = this.actions.onToggleSound();
-      this.soundBtn.textContent = `AUDIO: ${on ? 'ON' : 'OFF'}`;
+      this.soundBtn.textContent = on ? '♪ ON' : '♪ OFF';
     });
 
-    hudActions.append(projectsBtn, this.heroBtn, mapBtn, this.qualityBtn, bgmBtn, this.bgmInput, this.soundBtn);
+    this.hideUiBtn = el('button', 'ff-btn ff-btn--mini', 'Hide UI [H]');
+    this.hideUiBtn.type = 'button';
+    this.hideUiBtn.title = 'Toggle Photo Mode [H]';
+    this.hideUiBtn.addEventListener('click', () => {
+      this.actions.onPlayCursor();
+      this.toggleHudHidden();
+    });
+
+    utilityBar.append(this.heroBtn, this.qualityBtn, bgmBtn, this.bgmInput, this.soundBtn, this.hideUiBtn);
+    hudActions.append(projectsBtn, mapBtn, utilityBar);
     hudTop.append(hudActions);
     this.root.append(hudTop);
+
+    // --- 2b. 左侧可折叠 JRPG 作品任务追踪器（Portfolio Quest Log） ---
+    this.questLogEl = el('aside', 'ff-panel quest-log');
+    if (this.questCollapsed) {
+      this.questLogEl.classList.add('collapsed');
+    }
+    const questHead = el('div', 'quest-log-header');
+    const questTitleWrap = el('div', 'quest-log-title-wrap');
+    questTitleWrap.append(
+      el('span', 'quest-log-star', '✦'),
+      el('span', 'quest-log-title', 'PORTFOLIO QUEST'),
+    );
+    const questHeadRight = el('div', 'quest-log-head-right');
+    this.questCountEl = el('span', 'quest-log-count', `0/${PORTFOLIO_DATA.projects.length}`);
+    this.questToggleBtn = el('button', 'quest-log-toggle', this.questCollapsed ? '+' : '–');
+    this.questToggleBtn.type = 'button';
+    this.questToggleBtn.title = 'Collapse / expand quest log';
+    this.questToggleBtn.setAttribute('aria-expanded', String(!this.questCollapsed));
+    this.questToggleBtn.addEventListener('click', () => {
+      this.actions.onPlayCursor();
+      this.questCollapsed = !this.questCollapsed;
+      this.questLogEl.classList.toggle('collapsed', this.questCollapsed);
+      this.questToggleBtn.textContent = this.questCollapsed ? '+' : '–';
+      this.questToggleBtn.setAttribute('aria-expanded', String(!this.questCollapsed));
+    });
+    questHeadRight.append(this.questCountEl, this.questToggleBtn);
+    questHead.append(questTitleWrap, questHeadRight);
+
+    this.questListEl = el('div', 'quest-log-body');
+    this.questLogEl.append(questHead, this.questListEl);
+    this.root.append(this.questLogEl);
+
+    // --- 2c. 摄影模式右下角轻提示（仅在 hud-hidden 时淡入） ---
+    this.hudWhisperEl = el('button', 'ff-panel hud-whisper', 'Press [H] to show UI');
+    this.hudWhisperEl.type = 'button';
+    this.hudWhisperEl.title = 'Restore HUD';
+    this.hudWhisperEl.addEventListener('click', () => {
+      this.actions.onPlayCursor();
+      this.setHudHidden(false);
+    });
+    this.root.append(this.hudWhisperEl);
 
     // --- 3. Zone Arrival Ribbon ---
     this.zoneBanner = el('div', 'zone-banner');
@@ -342,18 +447,18 @@ export class UIManager {
     };
     appendControl('WASD / Click', 'Move');
     appendControl('Shift', 'Dash');
+    appendControl('Space', 'Jump');
     appendControl('Scroll', 'Zoom');
-    appendControl('R-Drag', 'Camera');
-    appendControl('E', 'Open');
-    appendControl('C', 'Hero');
-    appendControl('M', 'Map');
-    appendControl('P', 'Projects');
+    appendControl('R-Drag', 'Orbit');
+    appendControl('E', 'Inspect');
+    appendControl('P', 'Codex');
+    appendControl('H', 'Photo');
     this.root.append(controlsBar);
 
-    // --- 6. Interactive World Map (switch between Grand Palace & Sector 5 Church + warp to any diamond) ---
+    // --- 6. Interactive World Map (switch across all 4 realms + warp to any diamond) ---
     this.minimapWrap = el('div', 'ff-panel minimap-wrap');
     const mapHeader = el('div', 'minimap-header');
-    mapHeader.append(el('span', undefined, 'WORLD MAP'), el('span', undefined, '[M]'));
+    mapHeader.append(el('span', undefined, 'WORLD MAP'), el('span', 'minimap-key', '[M]'));
 
     const mapTabs = el('div', 'minimap-tabs');
     this.mapTabPalace = el('button', 'minimap-tab active', 'Starlight');
@@ -399,7 +504,7 @@ export class UIManager {
     );
     this.root.append(this.minimapWrap);
 
-    // --- 7. Compact RPG Dialogue Box (Palace Archivist + FF7 Church Cast) ---
+    // --- 7. Compact RPG Dialogue Box (Palace Archivist + Realm Cast · 逐字打字机演出) ---
     this.dialogueBox = el('div', 'ff-panel dialogue-box hidden');
     this.dialoguePortraitEl = el('img', 'dialogue-portrait');
     this.dialoguePortraitEl.src = './art/archivist-portrait.png?v=6';
@@ -411,20 +516,26 @@ export class UIManager {
     this.dialogueRoleEl = el('span', 'dialogue-role', PORTFOLIO_DATA.archivistDialogue.title);
     speakerRow.append(this.dialogueNameEl, this.dialogueRoleEl);
     this.dialogueTextEl = el('p', 'dialogue-text');
+    this.dialogueTextEl.title = 'Click or press [E] to advance';
+    this.dialogueTextEl.addEventListener('click', () => this.advanceDialogue());
     this.dialogueChoicesEl = el('div', 'dialogue-choices hidden');
 
     const dialogueFooter = el('div', 'dialogue-footer');
-    this.dialoguePageEl = el('span', undefined, '1 / 2');
-    const nextDialogueBtn = el('button', 'ff-btn ff-btn--ghost', 'NEXT [E]');
-    nextDialogueBtn.type = 'button';
-    nextDialogueBtn.addEventListener('click', () => this.advanceDialogue());
-    dialogueFooter.append(this.dialoguePageEl, nextDialogueBtn);
+    this.dialoguePageEl = el('span', 'dialogue-page', '1 / 2');
+    const dialogueFooterRight = el('div', 'dialogue-footer-right');
+    this.dialogueCaretEl = el('span', 'dialogue-caret', '▼');
+    this.dialogueCaretEl.setAttribute('aria-hidden', 'true');
+    this.dialogueNextBtn = el('button', 'ff-btn ff-btn--ghost', 'NEXT [E]');
+    this.dialogueNextBtn.type = 'button';
+    this.dialogueNextBtn.addEventListener('click', () => this.advanceDialogue());
+    dialogueFooterRight.append(this.dialogueCaretEl, this.dialogueNextBtn);
+    dialogueFooter.append(this.dialoguePageEl, dialogueFooterRight);
 
     dialogueBody.append(speakerRow, this.dialogueTextEl, this.dialogueChoicesEl, dialogueFooter);
     this.dialogueBox.append(this.dialoguePortraitEl, dialogueBody);
     this.root.append(this.dialogueBox);
 
-    // --- 8. Compact Visual-First Exhibit Modal ---
+    // --- 8. Crystal Chronicle Exhibit Modal ---
     this.modalBackdrop = el('div', 'modal-backdrop hidden');
     this.modalBackdrop.addEventListener('click', (e) => {
       if (e.target === this.modalBackdrop) {
@@ -435,7 +546,7 @@ export class UIManager {
     this.modalBackdrop.append(this.modalCard);
     this.root.append(this.modalBackdrop);
 
-    // --- 9. Quick Project Drawer ---
+    // --- 9. Portfolio Codex Drawer（含 6 格鎏金完成度条 + 一键 Guided Tour） ---
     this.drawerBackdrop = el('div', 'drawer-backdrop hidden');
     this.drawerBackdrop.addEventListener('click', (e) => {
       if (e.target === this.drawerBackdrop) {
@@ -443,20 +554,78 @@ export class UIManager {
       }
     });
     const drawerPanel = el('div', 'ff-panel drawer-panel');
-    const drawerHeader = el('div', 'modal-header');
+    const drawerHeader = el('div', 'modal-header drawer-header');
     const drawerTitles = el('div');
     drawerTitles.append(
-      el('div', 'modal-eyebrow', 'QUICK ACCESS'),
-      el('h2', 'modal-title', `${PORTFOLIO_DATA.owner.name}'s Projects`),
+      el('div', 'modal-eyebrow', 'PORTFOLIO CODEX'),
+      el('h2', 'modal-title', `${PORTFOLIO_DATA.owner.name}'s Chronicle`),
+      el('div', 'modal-subtitle', PORTFOLIO_DATA.owner.title),
     );
-    const drawerCloseBtn = el('button', 'ff-btn ff-btn--ghost', 'CLOSE');
+    const drawerCloseBtn = el('button', 'ff-btn ff-btn--ghost modal-close-btn', '✕');
     drawerCloseBtn.type = 'button';
+    drawerCloseBtn.setAttribute('aria-label', 'Close Codex');
     drawerCloseBtn.addEventListener('click', () => this.closeDrawer());
     drawerHeader.append(drawerTitles, drawerCloseBtn);
+
+    const drawerTourStrip = el('div', 'drawer-tour-strip');
+    const codexProgressWrap = el('div', 'codex-progress-wrap');
+    const codexProgressHead = el('div', 'codex-progress-head');
+    this.codexProgressLabel = el('span', 'codex-progress-label', `0 / ${PORTFOLIO_DATA.projects.length} CHRONICLES`);
+    codexProgressHead.append(el('span', 'codex-progress-eyebrow', 'DISCOVERY'), this.codexProgressLabel);
+    const codexPipsRow = el('div', 'codex-pips');
+    for (const proj of PORTFOLIO_DATA.projects) {
+      const pip = el('span', 'codex-pip');
+      pip.title = proj.title;
+      this.codexPips.push(pip);
+      codexPipsRow.append(pip);
+    }
+    codexProgressWrap.append(codexProgressHead, codexPipsRow);
+
+    const startTourBtn = el('button', 'ff-btn ff-btn--tour codex-tour-btn', '✦ Start Guided Tour');
+    startTourBtn.type = 'button';
+    startTourBtn.title = 'Walk to the next undiscovered project shrine';
+    startTourBtn.addEventListener('click', () => {
+      this.actions.onPlayCursor();
+      this.startGuidedTour();
+    });
+    drawerTourStrip.append(codexProgressWrap, startTourBtn);
+
     this.drawerBody = el('div', 'drawer-body');
-    drawerPanel.append(drawerHeader, this.drawerBody);
+    drawerPanel.append(drawerHeader, drawerTourStrip, this.drawerBody);
     this.drawerBackdrop.append(drawerPanel);
     this.root.append(this.drawerBackdrop);
+
+    // --- 9b. 6/6 全作品探索达成仪式横幅（Sanctuary Mastered Banner） ---
+    this.masteryBannerEl = el('div', 'ff-panel mastery-banner hidden');
+    const masteryTop = el('div', 'mastery-banner-top');
+    const masteryHead = el('div', 'mastery-banner-head');
+    masteryHead.append(
+      el('div', 'mastery-eyebrow', `✦ SANCTUARY MASTERED · ${PORTFOLIO_DATA.projects.length}/${PORTFOLIO_DATA.projects.length}`),
+      el('div', 'mastery-title', 'ALL 6 CHRONICLES DISCOVERED'),
+      el('div', 'mastery-sub', `You've explored all of ${PORTFOLIO_DATA.owner.name}'s projects — connect directly below.`),
+    );
+    const masteryCloseBtn = el('button', 'ff-btn ff-btn--ghost modal-close-btn', '✕');
+    masteryCloseBtn.type = 'button';
+    masteryCloseBtn.setAttribute('aria-label', 'Dismiss mastery banner');
+    masteryCloseBtn.addEventListener('click', () => this.hideMasteryBanner());
+    masteryTop.append(masteryHead, masteryCloseBtn);
+
+    const masteryActions = el('div', 'mastery-actions');
+    const masteryContactBtn = el('button', 'ff-btn ff-btn--primary', '✦ Contact Waystone');
+    masteryContactBtn.type = 'button';
+    masteryContactBtn.addEventListener('click', () => {
+      this.actions.onPlayCursor();
+      this.hideMasteryBanner();
+      this.openContactModal();
+    });
+    masteryActions.append(masteryContactBtn);
+    const masteryLi = createSafeLink('✦ LinkedIn', PORTFOLIO_DATA.owner.linkedinUrl, false);
+    const masteryGh = createSafeLink('GitHub', PORTFOLIO_DATA.owner.githubUrl, false);
+    if (masteryLi) masteryActions.append(masteryLi);
+    if (masteryGh) masteryActions.append(masteryGh);
+
+    this.masteryBannerEl.append(masteryTop, masteryActions);
+    this.root.append(this.masteryBannerEl);
 
     // --- 10. Mobile Touch Controls ---
     this.mobileControls = el('div', 'mobile-controls');
@@ -469,7 +638,7 @@ export class UIManager {
     joyBase.append(joyKnob);
     this.bindJoystick(joyBase, joyKnob);
 
-    this.mobileInteractBtn = el('button', 'ff-btn ff-btn--primary mobile-interact-btn hidden', 'OPEN');
+    this.mobileInteractBtn = el('button', 'ff-btn ff-btn--primary mobile-interact-btn hidden', 'INSPECT');
     this.mobileInteractBtn.type = 'button';
     this.mobileInteractBtn.addEventListener('click', () => this.actions.onInteractCurrent());
 
@@ -483,7 +652,160 @@ export class UIManager {
     this.realmFadeEl = el('div', 'realm-fade');
     this.root.append(this.realmFadeEl);
 
+    this.renderQuestLog();
     this.populateDrawer();
+  }
+
+  private startGuidedTour(): void {
+    const projects = PORTFOLIO_DATA.projects;
+    const targetProject =
+      projects.find((p) => !this.discoveredIds.has(p.id)) ?? projects[0];
+    if (!targetProject) {
+      return;
+    }
+    const targetExhibit = PALACE_EXHIBITS.find((e) => e.id === targetProject.id);
+    if (!targetExhibit) {
+      return;
+    }
+    this.guideToExhibit(targetExhibit);
+    if (this.actions.onWalkToExhibit) {
+      this.showToast(`✦ Guided Tour: Walking to ${targetProject.title}…`);
+    }
+  }
+
+  private showMasteryBanner(): void {
+    this.masteryShown = true;
+    this.masteryVisible = true;
+    this.masteryBannerEl.classList.remove('hidden');
+  }
+
+  private hideMasteryBanner(): void {
+    this.masteryVisible = false;
+    this.masteryBannerEl.classList.add('hidden');
+  }
+
+  private updateCodexProgress(): void {
+    const discoveredProjects = this.getDiscoveredProjectCount();
+    this.codexProgressLabel.textContent = `${discoveredProjects} / ${PORTFOLIO_DATA.projects.length} CHRONICLES`;
+    PORTFOLIO_DATA.projects.forEach((proj, idx) => {
+      const pip = this.codexPips[idx];
+      if (pip) {
+        pip.classList.toggle('discovered', this.discoveredIds.has(proj.id));
+      }
+    });
+  }
+
+  /**
+   * 优先触发平滑自动步行巡游；若调用方未接入 onWalkToExhibit 则降级为瞬移定位。
+   */
+  private guideToExhibit(exhibit: PalaceExhibit): void {
+    this.dismissTitle();
+    this.closeModal(true);
+    this.closeDrawer(true);
+    this.closeDialogue(true);
+    if (this.actions.onWalkToExhibit) {
+      this.actions.onWalkToExhibit(exhibit);
+    } else {
+      this.actions.onTeleportToExhibit(exhibit);
+    }
+  }
+
+  private getDiscoveredProjectCount(): number {
+    let count = 0;
+    for (const id of this.discoveredIds) {
+      if (this.projectIds.has(id)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private renderQuestLog(): void {
+    const discoveredProjects = this.getDiscoveredProjectCount();
+    const totalProjects = PORTFOLIO_DATA.projects.length;
+    this.questCountEl.textContent = `${discoveredProjects}/${totalProjects}`;
+
+    this.questListEl.replaceChildren();
+
+    const projectSection = el('div', 'quest-section-label', 'FEATURED PROJECTS');
+    this.questListEl.append(projectSection);
+
+    for (const project of PORTFOLIO_DATA.projects) {
+      const exhibit = PALACE_EXHIBITS.find((e) => e.id === project.id);
+      if (!exhibit) {
+        continue;
+      }
+      const discovered = this.discoveredIds.has(exhibit.id);
+      const itemBtn = el('button', discovered ? 'quest-item discovered' : 'quest-item');
+      itemBtn.type = 'button';
+      itemBtn.title = `Walk to ${project.title} (${project.category})`;
+
+      const marker = el('span', 'quest-item-marker', discovered ? '✦' : '◇');
+      if (!discovered) {
+        marker.style.color = project.accentHex;
+      }
+      const textWrap = el('span', 'quest-item-text');
+      textWrap.append(
+        el('span', 'quest-item-name', project.title),
+        el('span', 'quest-item-meta', project.year),
+      );
+      itemBtn.append(marker, textWrap);
+      itemBtn.addEventListener('click', () => {
+        this.actions.onPlayCursor();
+        this.guideToExhibit(exhibit);
+      });
+      this.questListEl.append(itemBtn);
+    }
+
+    const hallSection = el('div', 'quest-section-label quest-section-label--halls', 'SANCTUARY HALLS');
+    this.questListEl.append(hallSection);
+
+    for (const hall of QUEST_HALL_LABELS) {
+      const exhibit = PALACE_EXHIBITS.find((e) => e.id === hall.id);
+      if (!exhibit) {
+        continue;
+      }
+      const discovered = this.discoveredIds.has(exhibit.id);
+      const itemBtn = el('button', discovered ? 'quest-item quest-item--hall discovered' : 'quest-item quest-item--hall');
+      itemBtn.type = 'button';
+      itemBtn.title = `Walk to ${hall.label}`;
+
+      const marker = el('span', 'quest-item-marker', discovered ? '✦' : '◇');
+      if (!discovered) {
+        marker.style.color = exhibit.accentHex;
+      }
+      const textWrap = el('span', 'quest-item-text');
+      textWrap.append(el('span', 'quest-item-name', hall.label));
+      itemBtn.append(marker, textWrap);
+      itemBtn.addEventListener('click', () => {
+        this.actions.onPlayCursor();
+        this.guideToExhibit(exhibit);
+      });
+      this.questListEl.append(itemBtn);
+    }
+  }
+
+  public setHudHidden(hidden: boolean): void {
+    this.hudHidden = hidden;
+    this.root.classList.toggle('hud-hidden', hidden);
+    this.hideUiBtn.textContent = hidden ? 'Show UI [H]' : 'Hide UI [H]';
+    this.hideUiBtn.setAttribute('aria-pressed', String(hidden));
+  }
+
+  public toggleHudHidden(): boolean {
+    this.setHudHidden(!this.hudHidden);
+    return this.hudHidden;
+  }
+
+  public isHudHidden(): boolean {
+    return this.hudHidden;
+  }
+
+  private setQuestCollapsed(collapsed: boolean): void {
+    this.questCollapsed = collapsed;
+    this.questLogEl.classList.toggle('collapsed', collapsed);
+    this.questToggleBtn.textContent = collapsed ? '+' : '–';
+    this.questToggleBtn.setAttribute('aria-expanded', String(!collapsed));
   }
 
   public setActiveRealm(realm: RealmDefinition): void {
@@ -493,6 +815,8 @@ export class UIManager {
     this.mapTabChurch.classList.toggle('active', realm.id === 'church');
     this.mapTabSakura.classList.toggle('active', realm.id === 'sakura');
     this.mapTabMeadow.classList.toggle('active', realm.id === 'meadow');
+    const isDesktop = typeof window === 'undefined' || window.innerWidth > 960;
+    this.setQuestCollapsed(realm.id !== 'palace' || !isDesktop);
   }
 
   public flashRealmTransition(): void {
@@ -504,7 +828,7 @@ export class UIManager {
 
   public applyHeroSkin(skin: HeroSkin): void {
     this.portraitImg.src = skin.portraitUrl;
-    this.heroBtn.textContent = `Hero: ${skin.shortLabel}`;
+    this.heroBtn.textContent = skin.shortLabel;
     this.showToast(`Character: ${skin.name}`);
   }
 
@@ -526,14 +850,28 @@ export class UIManager {
   }
 
   public markDiscovered(exhibitId: string): void {
+    const prevProjects = this.getDiscoveredProjectCount();
     const prevSize = this.discoveredIds.size;
     this.discoveredIds.add(exhibitId);
-    const pct = Math.round((this.discoveredIds.size / Math.max(1, PALACE_EXHIBITS.length)) * 100);
-    this.progressText.textContent = `VISIONS ${this.discoveredIds.size}/${PALACE_EXHIBITS.length}`;
+
+    const discoveredProjects = this.getDiscoveredProjectCount();
+    const totalProjects = Math.max(1, PORTFOLIO_DATA.projects.length);
+    const pct = Math.round((discoveredProjects / totalProjects) * 100);
+
+    this.progressText.textContent = `PROJECTS ${discoveredProjects}/${PORTFOLIO_DATA.projects.length}`;
+    this.visionsText.textContent = `${this.discoveredIds.size}/${PALACE_EXHIBITS.length}`;
     this.progressFill.style.width = `${pct}%`;
-    if (prevSize < PALACE_EXHIBITS.length && this.discoveredIds.size === PALACE_EXHIBITS.length) {
-      this.showToast('All Visions Discovered!');
+
+    if (prevProjects < PORTFOLIO_DATA.projects.length && discoveredProjects === PORTFOLIO_DATA.projects.length) {
+      this.showToast('✦ All 6 Chronicles Discovered!');
+      if (!this.masteryShown) {
+        this.showMasteryBanner();
+      }
+    } else if (prevSize < PALACE_EXHIBITS.length && this.discoveredIds.size === PALACE_EXHIBITS.length) {
+      this.showToast('✦ All Sanctuary Visions Discovered!');
     }
+
+    this.renderQuestLog();
     this.populateDrawer();
   }
 
@@ -567,12 +905,21 @@ export class UIManager {
       return;
     }
     const verb = exhibit.kind === 'npc' ? 'Talk' : 'Inspect';
-    this.worldPromptText.textContent = `${verb} · ${exhibit.title}`;
-    this.worldPrompt.style.left = `${Math.round(screenPos.x)}px`;
-    this.worldPrompt.style.top = `${Math.round(Math.max(76, screenPos.y - 18))}px`;
+    const nextLabel = `${verb} · ${exhibit.title}`;
+    if (nextLabel !== this.lastPromptLabel) {
+      this.lastPromptLabel = nextLabel;
+      this.worldPromptText.textContent = nextLabel;
+      this.mobileInteractBtn.textContent = verb.toUpperCase();
+    }
+    const px = Math.round(screenPos.x);
+    const py = Math.round(Math.max(76, screenPos.y - 18));
+    if (px !== this.lastPromptX || py !== this.lastPromptY) {
+      this.lastPromptX = px;
+      this.lastPromptY = py;
+      // 仅更新 GPU 合成层 transform，避免每帧写入 left/top 触发浏览器布局重排
+      this.worldPrompt.style.transform = `translate3d(${px}px, ${py}px, 0) translate(-50%, -100%)`;
+    }
     this.worldPrompt.classList.remove('hidden');
-
-    this.mobileInteractBtn.textContent = verb.toUpperCase();
     this.mobileInteractBtn.classList.remove('hidden');
   }
 
@@ -597,7 +944,7 @@ export class UIManager {
     const meadowDialogue = MEADOW_DIALOGUES[exhibit.id];
     if (meadowDialogue) {
       const portraitUrl =
-        NPC_PORTRAIT_FILES[meadowDialogue.portraitId] ?? './art/npc-shinoaki-portrait.png?v=6';
+        NPC_PORTRAIT_FILES[meadowDialogue.portraitId] ?? './art/npc-hinata-portrait.png?v=1';
       const choices: DialogueChoice[] =
         exhibit.id === 'meadow-friend'
           ? [
@@ -710,7 +1057,7 @@ export class UIManager {
       }
       const choices: DialogueChoice[] = [
         {
-          label: '✦ Browse ZJ Projects',
+          label: '✦ Open Portfolio Codex',
           primary: true,
           onSelect: () => {
             this.closeDialogue(true);
@@ -738,11 +1085,21 @@ export class UIManager {
 
     this.markDiscovered(exhibit.id);
     if (exhibit.kind === 'npc') {
+      const firstProjectExhibit = PALACE_EXHIBITS.find((e) => e.kind === 'project');
       const aboutExhibit = PALACE_EXHIBITS.find((e) => e.id === 'royal-throne-about');
-      const luminaChoices: DialogueChoice[] = [
-        {
-          label: '✦ Quick Project List',
+      const luminaChoices: DialogueChoice[] = [];
+      if (firstProjectExhibit) {
+        luminaChoices.push({
+          label: `✦ Walk to ${firstProjectExhibit.title}`,
           primary: true,
+          onSelect: () => {
+            this.guideToExhibit(firstProjectExhibit);
+          },
+        });
+      }
+      luminaChoices.push(
+        {
+          label: `✦ Portfolio Codex (${PORTFOLIO_DATA.projects.length})`,
           onSelect: () => {
             this.closeDialogue(true);
             this.openDrawer();
@@ -760,13 +1117,12 @@ export class UIManager {
           label: '✿ Whispering Meadow',
           onSelect: () => this.actions.onSwitchRealm('meadow'),
         },
-      ];
+      );
       if (aboutExhibit) {
         luminaChoices.push({
-          label: '✦ Warp to Creator Terrace',
+          label: '✦ Creator Chronicle',
           onSelect: () => {
-            this.closeDialogue(true);
-            this.actions.onTeleportToExhibit(aboutExhibit);
+            this.guideToExhibit(aboutExhibit);
           },
         });
       }
@@ -841,8 +1197,33 @@ export class UIManager {
     this.actions.onModalStateChange(true);
   }
 
+  private stopDialogueTyping(): void {
+    if (this.dialogueTypingTimer !== null) {
+      window.clearInterval(this.dialogueTypingTimer);
+      this.dialogueTypingTimer = null;
+    }
+  }
+
+  private isDialogueTyping(): boolean {
+    return this.dialogueTypingTimer !== null && this.dialogueTypedLen < this.dialogueFullChars.length;
+  }
+
+  private finishCurrentDialogueLine(): void {
+    this.stopDialogueTyping();
+    this.dialogueTypedLen = this.dialogueFullChars.length;
+    this.dialogueTextEl.textContent = this.dialogueFullChars.join('');
+    this.dialogueCaretEl.classList.add('ready');
+    const isLast = this.dialogueIndex >= this.activeDialogueLines.length - 1;
+    this.dialogueNextBtn.textContent = isLast ? 'CLOSE [E]' : 'NEXT [E]';
+  }
+
   public advanceDialogue(): void {
     if (!this.dialogueOpen) {
+      return;
+    }
+    // 正在逐字打字时按 E 或点击先瞬间补全当前句，再按一次才切换下一句
+    if (this.isDialogueTyping()) {
+      this.finishCurrentDialogueLine();
       return;
     }
     this.dialogueIndex++;
@@ -858,6 +1239,7 @@ export class UIManager {
     if (!this.dialogueOpen) {
       return;
     }
+    this.stopDialogueTyping();
     this.dialogueOpen = false;
     this.dialogueBox.classList.add('hidden');
     if (!silent) {
@@ -867,8 +1249,37 @@ export class UIManager {
   }
 
   private renderDialogueLine(): void {
-    this.dialogueTextEl.textContent = this.activeDialogueLines[this.dialogueIndex] ?? '';
+    this.stopDialogueTyping();
+    const rawLine = this.activeDialogueLines[this.dialogueIndex] ?? '';
+    this.dialogueFullChars = Array.from(rawLine);
+    this.dialogueTypedLen = 0;
+    this.dialogueTextEl.textContent = '';
     this.dialoguePageEl.textContent = `${this.dialogueIndex + 1} / ${this.activeDialogueLines.length}`;
+    this.dialogueCaretEl.classList.remove('ready');
+    this.dialogueNextBtn.textContent = 'SKIP [E]';
+
+    if (this.dialogueFullChars.length === 0) {
+      this.finishCurrentDialogueLine();
+      return;
+    }
+
+    let nonSpaceCount = 0;
+    this.dialogueTypingTimer = window.setInterval(() => {
+      const ch = this.dialogueFullChars[this.dialogueTypedLen] ?? '';
+      this.dialogueTypedLen++;
+      this.dialogueTextEl.textContent = this.dialogueFullChars.slice(0, this.dialogueTypedLen).join('');
+
+      if (ch.trim().length > 0) {
+        nonSpaceCount++;
+        if (nonSpaceCount % 3 === 1) {
+          this.actions.onPlayDialogueBlip();
+        }
+      }
+
+      if (this.dialogueTypedLen >= this.dialogueFullChars.length) {
+        this.finishCurrentDialogueLine();
+      }
+    }, 20);
   }
 
   public isDialogueOpen(): boolean {
@@ -876,69 +1287,142 @@ export class UIManager {
   }
 
   /**
-   * 3 秒速览型项目卡片：零长段落堆砌，标题 + 一句话 + 技术标签 + 3 条短要点 + 直达按钮
+   * 晶耀纪事卡（Crystal Chronicle Card）：HD-2D 原画横幅 + 3 格工程指标条 + 亮点 + 技术栈 + 引导式巡游。
    */
   public openProjectModal(project: ProjectItem): void {
     this.closeDialogue(true);
     this.closeDrawer(true);
     this.modalCard.replaceChildren();
+    this.modalCard.className = 'ff-panel modal-card modal-card--project';
+
+    const projects = PORTFOLIO_DATA.projects;
+    const idx = projects.findIndex((p) => p.id === project.id);
 
     const header = el('div', 'modal-header');
-    const titleGroup = el('div');
-    const eyebrow = el('div', 'modal-eyebrow', `${project.category} · ${project.year} · ${project.badge}`);
-    eyebrow.style.color = project.accentHex;
+    const titleGroup = el('div', 'modal-title-group');
+
+    const pillRow = el('div', 'modal-pill-row');
+    const catPill = el('span', 'modal-category-pill', project.category);
+    catPill.style.borderColor = `${project.accentHex}88`;
+    catPill.style.color = project.accentHex;
+    const yearPill = el('span', 'modal-year-pill', project.year);
+    const badgePill = el('span', 'modal-badge-pill', `✦ ${project.badge}`);
+    pillRow.append(catPill, yearPill, badgePill);
+
     titleGroup.append(
-      eyebrow,
+      pillRow,
       el('h2', 'modal-title', project.title),
       el('div', 'modal-subtitle', project.tagline),
     );
-    const closeBtn = el('button', 'ff-btn ff-btn--ghost', '✕');
+    const closeBtn = el('button', 'ff-btn ff-btn--ghost modal-close-btn', '✕');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.addEventListener('click', () => this.closeModal());
     header.append(titleGroup, closeBtn);
 
-    const body = el('div', 'modal-body');
+    const body = el('div', 'modal-body modal-body--project');
 
-    let bannerUrl = this.bannerCache.get(project.id);
-    if (!bannerUrl) {
-      bannerUrl = createProjectBannerDataUrl(project.icon, project.accentHex);
-      this.bannerCache.set(project.id, bannerUrl);
+    // 高清定制 HD-2D 项目原画横幅，加载失败时优雅降级为 CSS 星图徽章
+    const artStage = el('div', 'modal-artwork-stage');
+    artStage.style.borderColor = `${project.accentHex}70`;
+    artStage.style.setProperty('--art-accent', project.accentHex);
+
+    const fallbackCrest = el('div', 'modal-artwork-fallback');
+    const crestRings = el('div', 'modal-crest-rings');
+    crestRings.append(
+      el('span', 'modal-crest-ring modal-crest-ring--outer'),
+      el('span', 'modal-crest-ring modal-crest-ring--inner'),
+      el('span', 'modal-crest-diamond', '✦'),
+    );
+    const crestText = el('div', 'modal-crest-caption');
+    crestText.append(
+      el('span', 'modal-crest-cat', project.category),
+      el('span', 'modal-crest-title', project.title),
+    );
+    fallbackCrest.append(crestRings, crestText);
+
+    const artImg = el('img', 'modal-artwork-img');
+    artImg.alt = `${project.title} HD-2D Key Art`;
+    artImg.decoding = 'async';
+    artImg.addEventListener('load', () => {
+      artStage.classList.add('has-art');
+    });
+    artImg.addEventListener('error', () => {
+      artImg.remove();
+      artStage.classList.add('art-fallback');
+    });
+    artImg.src = `./art/${project.id}.png?v=1`;
+    if (artImg.complete && artImg.naturalWidth > 0) {
+      artStage.classList.add('has-art');
     }
-    const banner = el('img', 'modal-banner');
-    banner.src = bannerUrl;
-    banner.alt = `${project.title} emblem`;
-    body.append(banner);
 
-    const tags = el('div', 'tech-tags');
-    for (const tech of project.techStack) {
-      tags.append(el('span', 'tech-tag', tech));
-    }
-    body.append(tags);
+    const artVignette = el('div', 'modal-artwork-vignette');
+    const artIndex = el(
+      'span',
+      'modal-artwork-index',
+      `CHRONICLE ${String(Math.max(1, idx + 1)).padStart(2, '0')} / ${String(projects.length).padStart(2, '0')}`,
+    );
+    artStage.append(fallbackCrest, artImg, artVignette, artIndex);
+    body.append(artStage);
 
+    // 3 格工程指标条：Role / Architecture / Outcome
+    const specsBar = el('div', 'modal-specs-bar');
+    const addSpecCell = (label: string, value: string): void => {
+      const cell = el('div', 'modal-spec-cell');
+      cell.append(
+        el('div', 'modal-spec-label', label),
+        el('div', 'modal-spec-value', value),
+      );
+      specsBar.append(cell);
+    };
+    addSpecCell('ROLE', project.role);
+    addSpecCell('ARCHITECTURE', project.architecture);
+    addSpecCell('OUTCOME', project.impact);
+    body.append(specsBar);
+
+    const highlightsSection = el('div', 'modal-section');
+    highlightsSection.append(el('div', 'modal-section-title', 'KEY ENGINEERING HIGHLIGHTS'));
     const ul = el('ul', 'modal-list');
     for (const item of project.highlights) {
       ul.append(el('li', undefined, item));
     }
-    body.append(ul);
+    highlightsSection.append(ul);
+    body.append(highlightsSection);
 
-    const footer = el('div', 'modal-footer');
+    const stackSection = el('div', 'modal-section');
+    stackSection.append(el('div', 'modal-section-title', 'TECH STACK'));
+    const tags = el('div', 'tech-tags');
+    for (const tech of project.techStack) {
+      tags.append(el('span', 'tech-tag', tech));
+    }
+    stackSection.append(tags);
+    body.append(stackSection);
+
+    const footer = el('div', 'modal-footer modal-footer--project');
     const linksGroup = el('div', 'modal-footer-group');
-    const liveLink = createSafeLink(project.liveLabel ?? 'LIVE DEMO', project.liveUrl, true);
-    const repoLink = createSafeLink('GITHUB', project.repoUrl, !liveLink);
+    const liveLink = createSafeLink(`✦ ${project.liveLabel ?? 'LIVE DEMO'}`, project.liveUrl, true);
+    const repoLink = createSafeLink('GITHUB REPO', project.repoUrl, !liveLink);
     if (liveLink) linksGroup.append(liveLink);
     if (repoLink) linksGroup.append(repoLink);
 
-    const navGroup = el('div', 'modal-footer-group');
-    const idx = PORTFOLIO_DATA.projects.findIndex((p) => p.id === project.id);
-    const prevProject =
-      PORTFOLIO_DATA.projects[(idx - 1 + PORTFOLIO_DATA.projects.length) % PORTFOLIO_DATA.projects.length];
-    const nextProject = PORTFOLIO_DATA.projects[(idx + 1) % PORTFOLIO_DATA.projects.length];
+    const navGroup = el('div', 'modal-footer-group modal-footer-nav');
+    const prevProject = projects[(idx - 1 + projects.length) % projects.length];
+    const nextProject = projects[(idx + 1) % projects.length];
+
+    // 优先挑选下一个尚未探索的项目，全部探索完毕后按顺序轮转
+    let nextTourProject = nextProject;
+    for (let offset = 1; offset < projects.length; offset++) {
+      const candidate = projects[(idx + offset) % projects.length];
+      if (candidate && !this.discoveredIds.has(candidate.id)) {
+        nextTourProject = candidate;
+        break;
+      }
+    }
 
     if (prevProject) {
-      const prevBtn = el('button', 'ff-btn ff-btn--ghost', '←');
+      const prevBtn = el('button', 'ff-btn ff-btn--ghost modal-nav-arrow', '←');
       prevBtn.type = 'button';
-      prevBtn.title = prevProject.title;
+      prevBtn.title = `Preview: ${prevProject.title}`;
       prevBtn.addEventListener('click', () => {
         this.actions.onPlayCursor();
         this.markDiscovered(prevProject.id);
@@ -947,15 +1431,36 @@ export class UIManager {
       navGroup.append(prevBtn);
     }
     if (nextProject) {
-      const nextBtn = el('button', 'ff-btn ff-btn--ghost', '→');
+      const nextBtn = el('button', 'ff-btn ff-btn--ghost modal-nav-arrow', '→');
       nextBtn.type = 'button';
-      nextBtn.title = nextProject.title;
+      nextBtn.title = `Preview: ${nextProject.title}`;
       nextBtn.addEventListener('click', () => {
         this.actions.onPlayCursor();
         this.markDiscovered(nextProject.id);
         this.openProjectModal(nextProject);
       });
       navGroup.append(nextBtn);
+    }
+
+    const nextExhibit = nextTourProject
+      ? PALACE_EXHIBITS.find((e) => e.id === nextTourProject.id)
+      : undefined;
+    if (nextTourProject && nextExhibit) {
+      const walkNextBtn = el(
+        'button',
+        'ff-btn ff-btn--tour',
+        '✦ Walk to Next Project →',
+      );
+      walkNextBtn.type = 'button';
+      walkNextBtn.title = `Guide to ${nextTourProject.title}`;
+      walkNextBtn.addEventListener('click', () => {
+        this.actions.onPlayCursor();
+        this.guideToExhibit(nextExhibit);
+        if (this.actions.onWalkToExhibit) {
+          this.showToast(`✦ Walking to ${nextTourProject.title}…`);
+        }
+      });
+      navGroup.append(walkNextBtn);
     }
 
     footer.append(linksGroup, navGroup);
@@ -967,14 +1472,16 @@ export class UIManager {
     this.closeDialogue(true);
     this.closeDrawer(true);
     this.modalCard.replaceChildren();
+    this.modalCard.className = 'ff-panel modal-card';
 
     const header = el('div', 'modal-header');
-    const titleGroup = el('div');
-    const eyebrow = el('div', 'modal-eyebrow', 'ARCANE LIBRARY');
-    eyebrow.style.color = '#b482ff';
+    const titleGroup = el('div', 'modal-title-group');
+    const eyebrow = el('div', 'modal-eyebrow', 'ASTRAL GRIMOIRE · SKILLS & ARCHIVE');
+    eyebrow.style.color = '#c7a4ff';
     titleGroup.append(eyebrow, el('h2', 'modal-title', 'Skills & More Repos'));
-    const closeBtn = el('button', 'ff-btn ff-btn--ghost', '✕');
+    const closeBtn = el('button', 'ff-btn ff-btn--ghost modal-close-btn', '✕');
     closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.addEventListener('click', () => this.closeModal());
     header.append(titleGroup, closeBtn);
 
@@ -990,11 +1497,11 @@ export class UIManager {
       for (const skill of group.skills) {
         const row = el('div');
         const head = el('div', 'skill-row-head');
-        head.append(el('span', undefined, skill.name), el('span', undefined, `${skill.level}`));
+        head.append(el('span', undefined, skill.name), el('span', 'skill-level-num', `${skill.level}`));
         const track = el('div', 'skill-bar-track');
         const fill = el('div', 'skill-bar-fill');
         fill.style.width = `${Math.max(0, Math.min(100, skill.level))}%`;
-        fill.style.background = group.accentHex;
+        fill.style.background = `linear-gradient(90deg, ${group.accentHex}, #f5dfae)`;
         track.append(fill);
         row.append(head, track);
         card.append(row);
@@ -1003,6 +1510,8 @@ export class UIManager {
     }
     body.append(grid);
 
+    const archiveWrap = el('div', 'modal-section');
+    archiveWrap.append(el('div', 'modal-section-title', 'ARCHIVE REPOSITORIES'));
     const archiveGrid = el('div', 'archive-grid');
     for (const repo of PORTFOLIO_DATA.archiveRepos) {
       const card = el('div', 'archive-card');
@@ -1014,7 +1523,8 @@ export class UIManager {
       if (repoLink) card.append(repoLink);
       archiveGrid.append(card);
     }
-    body.append(archiveGrid);
+    archiveWrap.append(archiveGrid);
+    body.append(archiveWrap);
 
     this.modalCard.append(header, body);
     this.showModal();
@@ -1024,18 +1534,20 @@ export class UIManager {
     this.closeDialogue(true);
     this.closeDrawer(true);
     this.modalCard.replaceChildren();
+    this.modalCard.className = 'ff-panel modal-card';
 
     const header = el('div', 'modal-header');
-    const titleGroup = el('div');
-    const eyebrow = el('div', 'modal-eyebrow', 'ROYAL DAIS · PROFILE');
-    eyebrow.style.color = '#f5ca60';
+    const titleGroup = el('div', 'modal-title-group');
+    const eyebrow = el('div', 'modal-eyebrow', 'STARLIGHT TERRACE · CREATOR CHRONICLE');
+    eyebrow.style.color = '#e4c686';
     titleGroup.append(
       eyebrow,
       el('h2', 'modal-title', `${PORTFOLIO_DATA.owner.name} (@${PORTFOLIO_DATA.owner.handle})`),
       el('div', 'modal-subtitle', `${PORTFOLIO_DATA.owner.title} · ${PORTFOLIO_DATA.owner.location}`),
     );
-    const closeBtn = el('button', 'ff-btn ff-btn--ghost', '✕');
+    const closeBtn = el('button', 'ff-btn ff-btn--ghost modal-close-btn', '✕');
     closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.addEventListener('click', () => this.closeModal());
     header.append(titleGroup, closeBtn);
 
@@ -1055,7 +1567,7 @@ export class UIManager {
 
     const footer = el('div', 'modal-footer');
     const links = el('div', 'modal-footer-group');
-    const li = createSafeLink('LINKEDIN', PORTFOLIO_DATA.owner.linkedinUrl, true);
+    const li = createSafeLink('✦ LINKEDIN', PORTFOLIO_DATA.owner.linkedinUrl, true);
     const gh = createSafeLink('GITHUB', PORTFOLIO_DATA.owner.githubUrl, false);
     const fyp = createSafeLink('NTU FYP', PORTFOLIO_DATA.owner.fypReportUrl, false);
     if (li) links.append(li);
@@ -1071,14 +1583,16 @@ export class UIManager {
     this.closeDialogue(true);
     this.closeDrawer(true);
     this.modalCard.replaceChildren();
+    this.modalCard.className = 'ff-panel modal-card';
 
     const header = el('div', 'modal-header');
-    const titleGroup = el('div');
-    const eyebrow = el('div', 'modal-eyebrow', 'CRYSTAL WAYSTONE');
-    eyebrow.style.color = '#7be4ff';
+    const titleGroup = el('div', 'modal-title-group');
+    const eyebrow = el('div', 'modal-eyebrow', 'SKY WAYSTONE · SUMMON & LINKS');
+    eyebrow.style.color = '#9ed8ff';
     titleGroup.append(eyebrow, el('h2', 'modal-title', `Connect with ${PORTFOLIO_DATA.owner.name}`));
-    const closeBtn = el('button', 'ff-btn ff-btn--ghost', '✕');
+    const closeBtn = el('button', 'ff-btn ff-btn--ghost modal-close-btn', '✕');
     closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.addEventListener('click', () => this.closeModal());
     header.append(titleGroup, closeBtn);
 
@@ -1093,8 +1607,8 @@ export class UIManager {
       grid.append(card);
     };
 
-    addPortal('LinkedIn', 'linkedin.com/in/czj99', 'OPEN LINKEDIN', PORTFOLIO_DATA.owner.linkedinUrl, true);
-    addPortal('GitHub', 'github.com/zijian99', 'OPEN GITHUB', PORTFOLIO_DATA.owner.githubUrl, true);
+    addPortal('LinkedIn', 'linkedin.com/in/czj99', '✦ OPEN LINKEDIN', PORTFOLIO_DATA.owner.linkedinUrl, true);
+    addPortal('GitHub', 'github.com/zijian99', '✦ OPEN GITHUB', PORTFOLIO_DATA.owner.githubUrl, true);
     addPortal('NTU Research', 'Digital Makeup FYP', 'READ THESIS', PORTFOLIO_DATA.owner.fypReportUrl, false);
 
     body.append(grid);
@@ -1165,25 +1679,30 @@ export class UIManager {
       this.closeDialogue();
       return true;
     }
+    if (this.masteryVisible) {
+      this.hideMasteryBanner();
+      return true;
+    }
     return false;
   }
 
   private populateDrawer(): void {
+    this.updateCodexProgress();
     this.drawerBody.replaceChildren();
 
     const addGroupHeading = (label: string): void => {
-      const h = el('div', 'modal-section-title', label);
-      h.style.marginTop = '4px';
+      const h = el('div', 'modal-section-title drawer-section-title', label);
       this.drawerBody.append(h);
     };
 
-    addGroupHeading(`Projects (${PORTFOLIO_DATA.projects.length})`);
+    const discoveredProjects = this.getDiscoveredProjectCount();
+    addGroupHeading(`Featured Projects (${discoveredProjects}/${PORTFOLIO_DATA.projects.length} discovered)`);
     for (const exhibit of PALACE_EXHIBITS) {
       if (exhibit.kind !== 'project') continue;
       this.drawerBody.append(this.buildDrawerCard(exhibit));
     }
 
-    addGroupHeading('Halls');
+    addGroupHeading('Sanctuary Halls & Portals');
     for (const exhibit of PALACE_EXHIBITS) {
       if (exhibit.kind === 'project') continue;
       this.drawerBody.append(this.buildDrawerCard(exhibit));
@@ -1195,37 +1714,46 @@ export class UIManager {
     const top = el('div', 'drawer-item-top');
     const info = el('div');
     const visited = this.discoveredIds.has(exhibit.id);
+    const project = exhibit.projectId
+      ? PORTFOLIO_DATA.projects.find((p) => p.id === exhibit.projectId)
+      : undefined;
+
     info.append(
-      el('div', 'drawer-item-title', visited ? `✓ ${exhibit.title}` : exhibit.title),
-      el('div', 'drawer-item-sub', exhibit.zoneName),
+      el('div', 'drawer-item-title', visited ? `✦ ${exhibit.title}` : exhibit.title),
+      el(
+        'div',
+        'drawer-item-sub',
+        project ? `${project.category} · ${project.year} · ${exhibit.zoneName}` : exhibit.zoneName,
+      ),
     );
-    const dot = el('span');
-    dot.style.width = '10px';
-    dot.style.height = '10px';
-    dot.style.borderRadius = '2px';
-    dot.style.transform = 'rotate(45deg)';
-    dot.style.background = exhibit.accentHex;
-    dot.style.flexShrink = '0';
-    dot.style.marginTop = '4px';
+    const dot = el('span', 'drawer-item-gem');
+    dot.style.background = visited ? '#e4c686' : exhibit.accentHex;
     top.append(info, dot);
 
+    card.append(top);
+
+    if (project) {
+      card.append(el('div', 'drawer-item-tagline', project.tagline));
+    }
+
     const actions = el('div', 'drawer-item-actions');
-    const inspectBtn = el('button', 'ff-btn ff-btn--primary', 'OPEN');
+    const inspectBtn = el('button', 'ff-btn ff-btn--primary', 'INSPECT');
     inspectBtn.type = 'button';
     inspectBtn.addEventListener('click', () => {
       this.actions.onPlayCursor();
       this.openExhibit(exhibit);
     });
 
-    const warpBtn = el('button', 'ff-btn ff-btn--ghost', 'WARP');
-    warpBtn.type = 'button';
-    warpBtn.addEventListener('click', () => {
-      this.closeDrawer(true);
-      this.actions.onTeleportToExhibit(exhibit);
+    const walkLabel = this.actions.onWalkToExhibit ? 'WALK TO SHRINE' : 'WARP TO SHRINE';
+    const walkBtn = el('button', 'ff-btn ff-btn--ghost', walkLabel);
+    walkBtn.type = 'button';
+    walkBtn.addEventListener('click', () => {
+      this.actions.onPlayCursor();
+      this.guideToExhibit(exhibit);
     });
 
-    actions.append(inspectBtn, warpBtn);
-    card.append(top, actions);
+    actions.append(inspectBtn, walkBtn);
+    card.append(actions);
     return card;
   }
 
@@ -1248,29 +1776,29 @@ export class UIManager {
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle =
       this.activeRealm.id === 'church'
-        ? '#1c1814'
+        ? '#141210'
         : this.activeRealm.id === 'sakura'
-          ? '#1e2736'
+          ? '#161b2a'
           : this.activeRealm.id === 'meadow'
-            ? '#16291c'
-            : '#132130';
+            ? '#101f17'
+            : '#0b1222';
     ctx.fillRect(0, 0, w, h);
 
     ctx.fillStyle =
       this.activeRealm.id === 'church'
-        ? 'rgba(222, 205, 168, 0.2)'
+        ? 'rgba(228, 198, 134, 0.16)'
         : this.activeRealm.id === 'sakura'
-          ? 'rgba(255, 196, 218, 0.2)'
+          ? 'rgba(255, 190, 214, 0.16)'
           : this.activeRealm.id === 'meadow'
-            ? 'rgba(148, 224, 132, 0.24)'
-            : 'rgba(230, 220, 192, 0.22)';
+            ? 'rgba(138, 214, 140, 0.18)'
+            : 'rgba(228, 198, 134, 0.15)';
     ctx.strokeStyle =
       this.activeRealm.id === 'sakura'
-        ? '#ffb8d2'
+        ? 'rgba(255, 184, 210, 0.72)'
         : this.activeRealm.id === 'meadow'
-          ? '#a8e69a'
-          : '#e6dcc0';
-    ctx.lineWidth = 1.4;
+          ? 'rgba(154, 224, 152, 0.72)'
+          : 'rgba(228, 198, 134, 0.72)';
+    ctx.lineWidth = 1.25;
     ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
@@ -1279,22 +1807,20 @@ export class UIManager {
       const daisX2 = toMapX(7.4);
       const daisY1 = toMapY(-22.6);
       const daisY2 = toMapY(-13.8);
-      ctx.fillStyle = 'rgba(230, 220, 192, 0.38)';
+      ctx.fillStyle = 'rgba(228, 198, 134, 0.28)';
       ctx.fillRect(daisX1, daisY1, daisX2 - daisX1, daisY2 - daisY1);
     } else if (this.activeRealm.id === 'sakura') {
-      // 樱花坡道与两侧樱花林带
       const pathX1 = toMapX(-4.8);
       const pathX2 = toMapX(4.8);
-      ctx.fillStyle = 'rgba(246, 224, 214, 0.34)';
+      ctx.fillStyle = 'rgba(246, 224, 214, 0.28)';
       ctx.fillRect(pathX1, pad + 2, pathX2 - pathX1, h - pad * 2 - 4);
-      ctx.fillStyle = 'rgba(255, 164, 198, 0.52)';
+      ctx.fillStyle = 'rgba(255, 164, 198, 0.36)';
       ctx.fillRect(pad + 2, pad + 6, pathX1 - pad - 4, h - pad * 2 - 12);
       ctx.fillRect(pathX2 + 2, pad + 6, w - pad - pathX2 - 4, h - pad * 2 - 12);
     } else if (this.activeRealm.id === 'meadow') {
-      // 花海空地中央山丘与四周林带
       const hillX = toMapX(0);
       const hillY = toMapY(-7.2);
-      ctx.fillStyle = 'rgba(255, 232, 150, 0.26)';
+      ctx.fillStyle = 'rgba(236, 208, 132, 0.24)';
       ctx.beginPath();
       ctx.arc(hillX, hillY, 26, 0, Math.PI * 2);
       ctx.fill();
@@ -1321,10 +1847,10 @@ export class UIManager {
       ctx.save();
       ctx.translate(ex, ey);
       ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = exhibit.accentHex;
+      ctx.fillStyle = isVisited ? '#e4c686' : exhibit.accentHex;
       ctx.fillRect(-r / 1.4, -r / 1.4, r * 1.4, r * 1.4);
-      if (isVisited) {
-        ctx.strokeStyle = '#ffffff';
+      if (isVisited || isNear) {
+        ctx.strokeStyle = '#fffaf0';
         ctx.lineWidth = 1.3;
         ctx.strokeRect(-r / 1.4, -r / 1.4, r * 1.4, r * 1.4);
       }
@@ -1335,14 +1861,16 @@ export class UIManager {
     const pyPos = toMapY(playerZ);
     ctx.beginPath();
     ctx.arc(pxPos, pyPos, 4.6, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#fffdf7';
     ctx.fill();
     ctx.strokeStyle =
       this.activeRealm.id === 'church'
-        ? '#52e5a8'
+        ? '#6ee7b7'
         : this.activeRealm.id === 'sakura'
-          ? '#ff8eb8'
-          : '#38bdf8';
+          ? '#ff9ec4'
+          : this.activeRealm.id === 'meadow'
+            ? '#86efac'
+            : '#e4c686';
     ctx.lineWidth = 2;
     ctx.stroke();
   }
@@ -1425,7 +1953,7 @@ export class UIManager {
 
   public showWebGLFallback(): void {
     this.dismissTitle();
-    this.showToast('WebGL unavailable — switched to Quick Project List');
+    this.showToast('WebGL unavailable — switched to Portfolio Codex');
     this.openDrawer();
   }
 }

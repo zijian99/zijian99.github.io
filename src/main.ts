@@ -1,6 +1,6 @@
 import './styles/main.css';
 import * as THREE from 'three';
-import { SoundEngine } from './audio/SoundEngine';
+import { SoundEngine, type FootstepSurface } from './audio/SoundEngine';
 import { UIManager } from './ui/UIManager';
 import { buildChurchWorld } from './world/ChurchBuilder';
 import {
@@ -32,6 +32,16 @@ function getRealmDefinition(id: RealmId): RealmDefinition {
     return MEADOW_REALM;
   }
   return PALACE_REALM;
+}
+
+function getRealmFootstepSurface(id: RealmId): FootstepSurface {
+  if (id === 'church') {
+    return 'wood';
+  }
+  if (id === 'sakura' || id === 'meadow') {
+    return 'grass';
+  }
+  return 'stone';
 }
 
 function buildRealmWorld(id: RealmId, scene: THREE.Scene): RealmWorld {
@@ -70,6 +80,7 @@ function bootstrap(): void {
   const openExhibitWithFocus = (exhibit: PalaceExhibit): void => {
     const floorY = activeRealm.getFloorHeightAt(exhibit.x, exhibit.z);
     inspectFocusTarget = new THREE.Vector3(exhibit.x, floorY, exhibit.z);
+    player?.triggerResonanceBurst(exhibit.x, floorY, exhibit.z, exhibit.accentHex);
     sound.playCrystalInspect();
     ui.openExhibit(exhibit);
   };
@@ -131,6 +142,22 @@ function bootstrap(): void {
         ui.updateZone(activeRealm.getZoneAt(player.position.x, player.position.z));
         ui.showToast(`Warped to ${exhibit.title}`);
       },
+      onWalkToExhibit: (exhibit) => {
+        if (!player || !hd2d) {
+          return;
+        }
+        const inCurrent = activeRealm.exhibits.some((e) => e.id === exhibit.id);
+        if (!inCurrent) {
+          switchRealm('palace');
+        }
+        const dist = Math.hypot(player.position.x - exhibit.x, player.position.z - exhibit.z);
+        if (dist <= exhibit.interactRadius + 0.5) {
+          openExhibitWithFocus(exhibit);
+          return;
+        }
+        sound.playCursor();
+        player.setMoveTarget(exhibit.teleportX, exhibit.teleportZ, exhibit.id);
+      },
       onInteractCurrent: () => {
         if (nearestExhibit) {
           openExhibitWithFocus(nearestExhibit);
@@ -171,7 +198,9 @@ function bootstrap(): void {
     hd2d = new HD2DRenderer(canvas, initialQuality);
     activeWorld = buildPalaceWorld(hd2d.scene);
     activeWorld.setShadowsEnabled(initialQuality === 'high');
-    player = new PlayerController(hd2d.scene, () => sound.playFootstep());
+    player = new PlayerController(hd2d.scene, () =>
+      sound.playFootstep(getRealmFootstepSurface(activeRealm.id)),
+    );
   } catch (err) {
     console.error('[App] Failed to initialize WebGL HD-2D palace:', err);
     ui.showWebGLFallback();
@@ -314,6 +343,13 @@ function bootstrap(): void {
       if (!ui.isOverlayBlockingMovement() && nearestExhibit) {
         e.preventDefault();
         openExhibitWithFocus(nearestExhibit);
+        return;
+      }
+      if (e.code === 'Space' && !e.repeat && !ui.isOverlayBlockingMovement() && !nearestExhibit && player) {
+        e.preventDefault();
+        if (player.triggerJump()) {
+          sound.playJump();
+        }
       }
       return;
     }
@@ -327,6 +363,12 @@ function bootstrap(): void {
     if (e.code === 'KeyM' && !ui.isOverlayBlockingMovement()) {
       sound.playCursor();
       ui.toggleMinimap();
+      return;
+    }
+
+    if (e.code === 'KeyH' && !ui.isOverlayBlockingMovement()) {
+      sound.playCursor();
+      ui.toggleHudHidden();
       return;
     }
 
@@ -379,20 +421,22 @@ function bootstrap(): void {
     }
 
     nearestExhibit = activeRealm.findNearestExhibit(step.position.x, step.position.z);
+    const titleShowing = ui.isTitleOpen();
     activeWorld.update(
       dt,
       elapsed,
-      nearestExhibit?.id ?? null,
+      titleShowing ? null : (nearestExhibit?.id ?? null),
       ui.getDiscoveredIds(),
-      step.position,
-      hoveredExhibitId,
+      titleShowing ? undefined : step.position,
+      titleShowing ? null : hoveredExhibitId,
     );
 
-    const camMode = ui.isTitleOpen()
+    const camMode = titleShowing
       ? 'title'
       : inspectCameraActive
         ? 'inspect'
         : 'explore';
+    hd2d.setSprinting(step.isSprinting);
     hd2d.updateCamera(
       dt,
       elapsed,

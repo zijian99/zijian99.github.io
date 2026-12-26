@@ -107,6 +107,205 @@ function createGoldenSunsetSkyTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createSoftSunbeamTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // 纵向渐隐 + 横向羽化，消除体积光柱的生硬几何边缘
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+    vGrad.addColorStop(0.0, 'rgba(255, 244, 214, 0)');
+    vGrad.addColorStop(0.18, 'rgba(255, 240, 204, 0.92)');
+    vGrad.addColorStop(0.68, 'rgba(255, 232, 182, 0.45)');
+    vGrad.addColorStop(1.0, 'rgba(255, 224, 160, 0)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 128, 256);
+
+    ctx.globalCompositeOperation = 'destination-in';
+    const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
+    hGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+    hGrad.addColorStop(0.24, 'rgba(255, 255, 255, 0.85)');
+    hGrad.addColorStop(0.5, 'rgba(255, 255, 255, 1)');
+    hGrad.addColorStop(0.76, 'rgba(255, 255, 255, 0.85)');
+    hGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, 128, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createChurchDustMoteTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grad.addColorStop(0.0, 'rgba(255, 252, 232, 1)');
+    grad.addColorStop(0.42, 'rgba(255, 232, 166, 0.68)');
+    grad.addColorStop(1.0, 'rgba(255, 214, 130, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createColumnMossTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 256);
+    // 柱基接触阴影与风化柔边
+    const shadowGrad = ctx.createRadialGradient(128, 128, 42, 128, 128, 122);
+    shadowGrad.addColorStop(0.0, 'rgba(42, 34, 24, 0.56)');
+    shadowGrad.addColorStop(0.55, 'rgba(62, 54, 38, 0.28)');
+    shadowGrad.addColorStop(1.0, 'rgba(62, 54, 38, 0)');
+    ctx.fillStyle = shadowGrad;
+    ctx.beginPath();
+    ctx.arc(128, 128, 122, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 柱脚边缘生长的自然青苔斑驳
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + (i % 3) * 0.14;
+      const r = 68 + (i % 5) * 9;
+      const mx = 128 + Math.cos(a) * r;
+      const my = 128 + Math.sin(a) * r;
+      const mr = 10 + (i % 4) * 5;
+      const g = ctx.createRadialGradient(mx, my, 1, mx, my, mr);
+      g.addColorStop(0.0, i % 2 === 0 ? 'rgba(94, 118, 66, 0.52)' : 'rgba(78, 102, 54, 0.44)');
+      g.addColorStop(1.0, 'rgba(78, 102, 54, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSacredRuneSigilTexture(accentHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 512, 512);
+    const cx = 256;
+    const cy = 256;
+
+    // 中心柔光底晕
+    const glow = ctx.createRadialGradient(cx, cy, 12, cx, cy, 240);
+    glow.addColorStop(0.0, 'rgba(255, 250, 232, 0.52)');
+    glow.addColorStop(0.45, `${accentHex}55`);
+    glow.addColorStop(0.78, `${accentHex}22`);
+    glow.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 240, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 外层双环与刻纹星点
+    ctx.strokeStyle = '#fff5d8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 214, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 194, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 134, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 十二神圣刻度线与星点
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.strokeStyle = i % 3 === 0 ? '#fff6dc' : accentHex;
+      ctx.lineWidth = i % 3 === 0 ? 3.2 : 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 194, cy + Math.sin(a) * 194);
+      ctx.lineTo(cx + Math.cos(a) * 214, cy + Math.sin(a) * 214);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff7e0';
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * 164, cy + Math.sin(a) * 164, i % 3 === 0 ? 4.5 : 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 交错双正方形构成八芒刻纹星阵
+    const drawStarSquare = (rot: number, r: number, stroke: string) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawStarSquare(0, 186, '#fff4d4');
+    drawStarSquare(Math.PI / 4, 186, accentHex);
+    drawStarSquare(Math.PI / 8, 108, '#fff7e4');
+
+    // 中心水晶圣徽菱形
+    ctx.fillStyle = '#fff9ea';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 34);
+    ctx.lineTo(cx + 22, cy);
+    ctx.lineTo(cx, cy + 34);
+    ctx.lineTo(cx - 22, cy);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSanctuaryLightPoolTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 124);
+    grad.addColorStop(0.0, 'rgba(255, 248, 210, 0.72)');
+    grad.addColorStop(0.38, 'rgba(255, 232, 162, 0.42)');
+    grad.addColorStop(0.72, 'rgba(255, 214, 128, 0.14)');
+    grad.addColorStop(1.0, 'rgba(255, 200, 110, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   const root = new THREE.Group();
   scene.add(root);
@@ -115,6 +314,7 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   const clickableExhibits: THREE.Object3D[] = [];
   const animatedExhibits: AnimatedChurchExhibit[] = [];
   const flowerMeshes: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+  const sunbeamMats: Array<{ mat: THREE.MeshBasicMaterial; baseOpacity: number; phase: number }> = [];
   const shadowCasters: THREE.Mesh[] = [];
   const shadowLights: THREE.Light[] = [];
   const disposables: Array<{ dispose: () => void }> = [];
@@ -137,14 +337,14 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   );
   root.add(skyDome);
 
-  // --- 柔和明亮的午后金光教堂主照明（告别压抑死黑，让动漫角色与圣洁花田清晰通透）---
-  const hemiLight = new THREE.HemisphereLight('#fff4d8', '#9c8264', 1.9);
+  // --- 柔和明亮的午后金光教堂主照明（配合 HD-2D 蜂蜜琥珀分离调色，层次通透不发灰）---
+  const hemiLight = new THREE.HemisphereLight('#fff2d4', '#8f775d', 1.75);
   root.add(hemiLight);
 
-  const sunsetSideSun = new THREE.DirectionalLight('#ffe4ab', 2.75);
+  const sunsetSideSun = new THREE.DirectionalLight('#ffe2a6', 2.55);
   sunsetSideSun.position.set(24, 22, 6);
   sunsetSideSun.castShadow = true;
-  sunsetSideSun.shadow.mapSize.set(2048, 2048);
+  sunsetSideSun.shadow.mapSize.set(1024, 1024);
   sunsetSideSun.shadow.camera.near = 2;
   sunsetSideSun.shadow.camera.far = 85;
   sunsetSideSun.shadow.camera.left = -24;
@@ -155,18 +355,26 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   root.add(sunsetSideSun);
   shadowLights.push(sunsetSideSun);
 
-  const warmBounce = new THREE.DirectionalLight('#ffe5c0', 1.25);
+  const warmBounce = new THREE.DirectionalLight('#ffe5c0', 1.15);
   warmBounce.position.set(-16, 14, 14);
   root.add(warmBounce);
 
   // 洒在艾丽丝百合花田与北侧角色周围的温暖天窗圣光
-  const flowerSunLight = new THREE.PointLight('#ffe79e', 9.5, 24, 1.35);
+  const flowerSunLight = new THREE.PointLight('#ffe79e', 8.5, 24, 1.35);
   flowerSunLight.position.set(FLOWERBED_SPEC.x, 5.2, FLOWERBED_SPEC.z);
   root.add(flowerSunLight);
 
-  const naveFillLight = new THREE.PointLight('#fff0d1', 5.5, 26, 1.4);
+  const naveFillLight = new THREE.PointLight('#fff0d1', 5.2, 26, 1.4);
   naveFillLight.position.set(0, 6.5, -10.0);
   root.add(naveFillLight);
+
+  // 北端圣坛柔光补光，确保远处的 Zack 与木制圣坛在暖金逆光下依然清晰立显
+  const chancelSanctuaryLight = new THREE.PointLight('#ffe8b8', 4.6, 20, 1.45);
+  chancelSanctuaryLight.position.set(0, 5.8, -16.2);
+  root.add(chancelSanctuaryLight);
+
+  const softBeamTex = track(createSoftSunbeamTexture());
+  const dustMoteTex = track(createChurchDustMoteTexture());
 
   // --- 高清动漫手绘无缝教堂环境贴图（替换 64/128px 像素块与纯色白模）---
   const texLoader = new THREE.TextureLoader();
@@ -337,25 +545,114 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     root.add(banner);
   }
 
-  // --- Tall Slender Weathered Stone Columns & High Nave Arches ---
-  const colGeo = track(new THREE.CylinderGeometry(0.46, 0.54, 13.6, 12));
-  const colBaseGeo = track(new THREE.BoxGeometry(1.5, 0.75, 1.5));
-  const colCapGeo = track(new THREE.BoxGeometry(1.45, 0.45, 1.45));
-  for (const p of CHURCH_PILLARS) {
+  // --- Tall Slender Weathered Stone Columns & Multi-Tier Beveled Octagonal Plinths ---
+  const colGeo = track(new THREE.CylinderGeometry(0.45, 0.53, 13.4, 14));
+  const weatheredPlinthMat = track(
+    new THREE.MeshStandardMaterial({
+      map: colStoneMap,
+      color: '#c9b89c',
+      roughness: 0.88,
+      metalness: 0.02,
+    }),
+  );
+  const mossTrimMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#6e7b54',
+      roughness: 0.94,
+      metalness: 0.01,
+    }),
+  );
+  const rubbleStoneMat = track(
+    new THREE.MeshStandardMaterial({
+      map: colStoneMap,
+      color: '#9e8f77',
+      roughness: 0.92,
+      metalness: 0.02,
+    }),
+  );
+  const colMossMat = track(
+    new THREE.MeshBasicMaterial({
+      map: track(createColumnMossTexture()),
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+
+  // 多层倒角八角柱座与柱头，彻底消除生硬的 Minecraft 方块感
+  const plinthLowerGeo = track(new THREE.CylinderGeometry(0.84, 0.94, 0.24, 8));
+  const plinthMidGeo = track(new THREE.CylinderGeometry(0.68, 0.8, 0.24, 8));
+  const plinthCollarGeo = track(new THREE.CylinderGeometry(0.57, 0.64, 0.16, 14));
+  const plinthBeadGeo = track(new THREE.TorusGeometry(0.57, 0.055, 8, 18));
+  const capLowerGeo = track(new THREE.CylinderGeometry(0.76, 0.54, 0.34, 8));
+  const capTopGeo = track(new THREE.CylinderGeometry(0.86, 0.78, 0.2, 8));
+  const mossPadGeo = track(new THREE.PlaneGeometry(2.55, 2.55));
+  const rubbleGeo = track(new THREE.DodecahedronGeometry(0.16, 0));
+
+  for (const [pIdx, p] of CHURCH_PILLARS.entries()) {
     const shaft = new THREE.Mesh(colGeo, colStoneMat);
-    shaft.position.set(p.x, 7.1, p.z);
+    shaft.position.set(p.x, 7.28, p.z);
     shaft.castShadow = true;
     shaft.receiveShadow = true;
     root.add(shaft);
     shadowCasters.push(shaft);
 
-    const base = new THREE.Mesh(colBaseGeo, colStoneMat);
-    base.position.set(p.x, 0.375, p.z);
-    root.add(base);
+    const plinthGroup = new THREE.Group();
+    plinthGroup.position.set(p.x, 0, p.z);
+    root.add(plinthGroup);
 
-    const cap = new THREE.Mesh(colCapGeo, colStoneMat);
-    cap.position.set(p.x, 14.0, p.z);
-    root.add(cap);
+    // 贴地青苔与接触阴影垫（y=0.014，避免与木地板 Z-fighting）
+    const mossPad = new THREE.Mesh(mossPadGeo, colMossMat);
+    mossPad.rotation.x = -Math.PI / 2;
+    mossPad.rotation.z = pIdx * 0.9;
+    mossPad.position.y = 0.014;
+    plinthGroup.add(mossPad);
+
+    const pLow = new THREE.Mesh(plinthLowerGeo, weatheredPlinthMat);
+    pLow.position.y = 0.12;
+    pLow.rotation.y = Math.PI / 8;
+    pLow.castShadow = true;
+    pLow.receiveShadow = true;
+    plinthGroup.add(pLow);
+
+    const pMid = new THREE.Mesh(plinthMidGeo, weatheredPlinthMat);
+    pMid.position.y = 0.36;
+    pMid.rotation.y = Math.PI / 8;
+    pMid.castShadow = true;
+    pMid.receiveShadow = true;
+    plinthGroup.add(pMid);
+
+    const pCollar = new THREE.Mesh(plinthCollarGeo, colStoneMat);
+    pCollar.position.y = 0.56;
+    pCollar.receiveShadow = true;
+    plinthGroup.add(pCollar);
+
+    const pBead = new THREE.Mesh(plinthBeadGeo, weatheredPlinthMat);
+    pBead.rotation.x = Math.PI / 2;
+    pBead.position.y = 0.63;
+    plinthGroup.add(pBead);
+
+    // 柱座周围错落散布风化碎石与小簇青苔
+    for (let k = 0; k < 4; k++) {
+      const ang = pIdx * 1.15 + (k / 4) * Math.PI * 2 + 0.35;
+      const dist = 0.86 + (k % 2) * 0.18;
+      const pebble = new THREE.Mesh(rubbleGeo, k === 1 ? mossTrimMat : rubbleStoneMat);
+      pebble.position.set(Math.cos(ang) * dist, 0.055 + (k % 2) * 0.02, Math.sin(ang) * dist);
+      pebble.scale.set(1.1 + (k % 3) * 0.28, 0.52 + (k % 2) * 0.18, 0.9 + ((k + 1) % 3) * 0.22);
+      pebble.rotation.set(k * 0.6, ang, k * 0.4);
+      pebble.receiveShadow = true;
+      plinthGroup.add(pebble);
+    }
+
+    // 顶部倒角八角柱头
+    const capLow = new THREE.Mesh(capLowerGeo, weatheredPlinthMat);
+    capLow.position.set(p.x, 14.08, p.z);
+    capLow.rotation.y = Math.PI / 8;
+    root.add(capLow);
+
+    const capTop = new THREE.Mesh(capTopGeo, weatheredPlinthMat);
+    capTop.position.set(p.x, 14.35, p.z);
+    capTop.rotation.y = Math.PI / 8;
+    root.add(capTop);
   }
 
   // 纵向石柱间高拱（略收窄厚度与接缝避免与圆柱底座共面闪烁）
@@ -410,39 +707,76 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
 
       // Diagonal golden sunset sunbeams streaming in from the East windows across the wooden floor!
       if (side === 1 && bz <= 8) {
-        const sideBeam = new THREE.Mesh(
-          track(new THREE.PlaneGeometry(3.2, 22.0)),
-          track(
-            new THREE.MeshBasicMaterial({
-              color: '#ffdf94',
-              transparent: true,
-              opacity: 0.085,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-              side: THREE.DoubleSide,
-            }),
-          ),
+        const sideBeamMat = track(
+          new THREE.MeshBasicMaterial({
+            map: softBeamTex,
+            color: '#ffe29c',
+            transparent: true,
+            opacity: 0.13,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
         );
+        const sideBeam = new THREE.Mesh(track(new THREE.PlaneGeometry(3.8, 23.0)), sideBeamMat);
         sideBeam.position.set(7.5, 6.4, bz);
         sideBeam.rotation.y = Math.PI / 2;
         sideBeam.rotation.x = -0.78;
         root.add(sideBeam);
+        sunbeamMats.push({ mat: sideBeamMat, baseOpacity: 0.13, phase: bz * 0.25 });
       }
     }
   }
 
-  // Low weathered south doorway walls
-  const plasterWallMat = track(
-    new THREE.MeshStandardMaterial({
-      map: wallBoxMap,
-      color: '#e8dac2',
-      roughness: 0.82,
-    }),
-  );
-  for (const side of [-1, 1]) {
-    const southStub = new THREE.Mesh(track(new THREE.BoxGeometry(10.8, 1.8, 0.85)), plasterWallMat);
-    southStub.position.set(side * 9.8, 0.9, 19.6);
-    root.add(southStub);
+  // 南侧风化八角残柱墩与青苔碎石（替换原来生硬的矮方墙墩，彻底告别画面左下/右下角方块感）
+  const ruinPierBaseGeo = track(new THREE.CylinderGeometry(0.76, 0.88, 0.24, 8));
+  const ruinPierShaftGeo = track(new THREE.CylinderGeometry(0.56, 0.64, 1.15, 8));
+  const ruinPierCapGeo = track(new THREE.CylinderGeometry(0.64, 0.56, 0.16, 8));
+  for (const [rIdx, spec] of [
+    { x: -6.2, z: 19.4, hScale: 1.05 },
+    { x: 6.2, z: 19.4, hScale: 0.92 },
+    { x: -12.4, z: 19.4, hScale: 0.78 },
+    { x: 12.4, z: 19.4, hScale: 0.84 },
+  ].entries()) {
+    const rg = new THREE.Group();
+    rg.position.set(spec.x, 0, spec.z);
+    root.add(rg);
+
+    const rMoss = new THREE.Mesh(mossPadGeo, colMossMat);
+    rMoss.rotation.x = -Math.PI / 2;
+    rMoss.scale.setScalar(0.88);
+    rMoss.position.y = 0.014;
+    rg.add(rMoss);
+
+    const rBase = new THREE.Mesh(ruinPierBaseGeo, weatheredPlinthMat);
+    rBase.position.y = 0.12;
+    rBase.rotation.y = Math.PI / 8;
+    rBase.receiveShadow = true;
+    rg.add(rBase);
+
+    const rShaft = new THREE.Mesh(ruinPierShaftGeo, weatheredPlinthMat);
+    rShaft.scale.y = spec.hScale;
+    rShaft.position.y = 0.24 + 0.575 * spec.hScale;
+    rShaft.rotation.y = Math.PI / 8;
+    rShaft.castShadow = true;
+    rShaft.receiveShadow = true;
+    rg.add(rShaft);
+
+    const rCap = new THREE.Mesh(ruinPierCapGeo, rubbleStoneMat);
+    rCap.position.y = 0.24 + 1.15 * spec.hScale + 0.08;
+    rCap.rotation.y = Math.PI / 8 + 0.12;
+    rCap.rotation.z = (rIdx % 2 === 0 ? 1 : -1) * 0.05;
+    rg.add(rCap);
+
+    for (let k = 0; k < 3; k++) {
+      const ang = rIdx * 1.3 + (k / 3) * Math.PI * 2;
+      const dist = 0.78 + (k % 2) * 0.2;
+      const stone = new THREE.Mesh(rubbleGeo, k === 0 ? mossTrimMat : rubbleStoneMat);
+      stone.position.set(Math.cos(ang) * dist, 0.05, Math.sin(ang) * dist);
+      stone.scale.set(1.1, 0.48, 0.88);
+      stone.rotation.set(k * 0.5, ang, k * 0.3);
+      rg.add(stone);
+    }
   }
 
   // --- High Timber Rafters, Broken Roof Hole & Hanging Wrought-Iron Chandeliers ---
@@ -482,28 +816,79 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
   }
 
   // Main angled roof sunbeam shaft piercing right down onto the organic flowerbed crater!
+  const roofBeamMat = track(
+    new THREE.MeshBasicMaterial({
+      map: softBeamTex,
+      color: '#ffeba8',
+      transparent: true,
+      opacity: 0.145,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
   const roofBeam = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(2.6, 4.8, 22.0, 20, 1, true)),
-    track(
-      new THREE.MeshBasicMaterial({
-        color: '#ffe8a3',
-        transparent: true,
-        opacity: 0.095,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-    ),
+    track(new THREE.CylinderGeometry(2.6, 5.0, 22.0, 20, 1, true)),
+    roofBeamMat,
   );
   roofBeam.position.set(FLOWERBED_SPEC.x + 2.2, 8.8, FLOWERBED_SPEC.z - 0.6);
   roofBeam.rotation.z = 0.28;
   roofBeam.rotation.x = 0.06;
   root.add(roofBeam);
+  sunbeamMats.push({ mat: roofBeamMat, baseOpacity: 0.145, phase: 0.4 });
 
   // --- ORGANIC IMPACT-CRATER YELLOW & WHITE LILY FLOWERBED (ZERO rectangular stone planter box!) ---
   const flowerbedGroup = new THREE.Group();
   flowerbedGroup.position.set(FLOWERBED_SPEC.x, 0, FLOWERBED_SPEC.z);
   root.add(flowerbedGroup);
+
+  // 洒满花田四周木地板的温暖地面圣光漫反射光池（柔和呼应屋顶破洞光瀑）
+  const sanctuaryLightPoolMat = track(
+    new THREE.MeshBasicMaterial({
+      map: track(createSanctuaryLightPoolTexture()),
+      color: '#ffe69c',
+      transparent: true,
+      opacity: 0.46,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const sanctuaryLightPool = new THREE.Mesh(track(new THREE.CircleGeometry(6.8, 36)), sanctuaryLightPoolMat);
+  sanctuaryLightPool.rotation.x = -Math.PI / 2;
+  sanctuaryLightPool.scale.set(1.08, 0.92, 1);
+  sanctuaryLightPool.position.y = 0.022;
+  flowerbedGroup.add(sanctuaryLightPool);
+
+  // 萦绕在百合花田圣光柱中的细腻上升金色微尘
+  const flowerMoteCount = 54;
+  const flowerMotePos = new Float32Array(flowerMoteCount * 3);
+  const flowerMotePhase = new Float32Array(flowerMoteCount);
+  for (let i = 0; i < flowerMoteCount; i++) {
+    const a = i * 2.39996;
+    const r = Math.sqrt((i + 0.5) / flowerMoteCount) * 4.4;
+    flowerMotePos[i * 3] = Math.cos(a) * r;
+    flowerMotePos[i * 3 + 1] = 0.35 + ((i * 19) % 100) / 100 * 5.8;
+    flowerMotePos[i * 3 + 2] = Math.sin(a) * r * 0.88;
+    flowerMotePhase[i] = i * 0.72;
+  }
+  const flowerMoteGeo = track(new THREE.BufferGeometry());
+  flowerMoteGeo.setAttribute('position', new THREE.BufferAttribute(flowerMotePos, 3));
+  flowerbedGroup.add(
+    new THREE.Points(
+      flowerMoteGeo,
+      track(
+        new THREE.PointsMaterial({
+          map: dustMoteTex,
+          color: '#fff1b2',
+          size: 0.24,
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      ),
+    ),
+  );
 
   // Irregular organic dark-earth & mossy patch breaking directly through the wooden floorboards
   const earthPatch = new THREE.Mesh(
@@ -637,21 +1022,35 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     group.position.set(exhibit.x, floorY, exhibit.z);
     root.add(group);
 
+    const isPortal = exhibit.id === 'portal-to-palace' || exhibit.id === 'portal-to-sakura';
     const ringMat = track(
-      new THREE.MeshBasicMaterial({
-        color: exhibit.accentHex,
-        transparent: true,
-        opacity: 0.4,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
+      isPortal
+        ? new THREE.MeshBasicMaterial({
+            map: track(createSacredRuneSigilTexture(exhibit.accentHex)),
+            color: '#ffffff',
+            transparent: true,
+            opacity: 0.72,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        : new THREE.MeshBasicMaterial({
+            color: exhibit.accentHex,
+            transparent: true,
+            opacity: 0.4,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
     );
-    const ringMesh = new THREE.Mesh(track(new THREE.RingGeometry(0.7, 0.9, 28)), ringMat);
+    const ringMesh = new THREE.Mesh(
+      track(isPortal ? new THREE.PlaneGeometry(2.35, 2.35) : new THREE.RingGeometry(0.7, 0.9, 28)),
+      ringMat,
+    );
     ringMesh.rotation.x = -Math.PI / 2;
     ringMesh.position.y = 0.035;
     group.add(ringMesh);
 
-    if (exhibit.id === 'portal-to-palace' || exhibit.id === 'portal-to-sakura') {
+    if (isPortal) {
       const orbMesh = new THREE.Mesh(
         track(new THREE.OctahedronGeometry(0.32, 0)),
         track(
@@ -798,10 +1197,11 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
       dustGeo,
       track(
         new THREE.PointsMaterial({
-          color: '#ffea94',
-          size: 0.16,
+          map: dustMoteTex,
+          color: '#ffec9e',
+          size: 0.26,
           transparent: true,
-          opacity: 0.82,
+          opacity: 0.85,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         }),
@@ -817,7 +1217,24 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
     playerPos?: THREE.Vector3,
     hoveredExhibitId?: string | null,
   ): void => {
-    flowerSunLight.intensity = 7.0 + Math.sin(elapsed * 1.4) * 0.55;
+    flowerSunLight.intensity = 7.2 + Math.sin(elapsed * 1.4) * 0.55;
+    sanctuaryLightPoolMat.opacity = 0.44 + Math.sin(elapsed * 1.25) * 0.06;
+    for (const sb of sunbeamMats) {
+      sb.mat.opacity = sb.baseOpacity + Math.sin(elapsed * 0.85 + sb.phase) * 0.015;
+    }
+
+    const fmAttr = flowerMoteGeo.getAttribute('position');
+    if (fmAttr instanceof THREE.BufferAttribute) {
+      for (let i = 0; i < flowerMoteCount; i++) {
+        const ph = flowerMotePhase[i] ?? 0;
+        let fy = fmAttr.getY(i) + dt * 0.26;
+        if (fy > 6.2) fy = 0.35;
+        const fx = fmAttr.getX(i) + Math.sin(elapsed * 0.9 + ph) * dt * 0.14;
+        const fz = fmAttr.getZ(i) + Math.cos(elapsed * 0.8 + ph) * dt * 0.12;
+        fmAttr.setXYZ(i, fx, fy, fz);
+      }
+      fmAttr.needsUpdate = true;
+    }
 
     for (const fl of flowerMeshes) {
       fl.mesh.rotation.z = Math.sin(elapsed * 1.6 + fl.phase) * 0.055;
@@ -827,15 +1244,14 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
       const isNear = item.exhibit.id === nearestExhibitId;
       const isHover = item.exhibit.id === hoveredExhibitId;
       if (item.isNpc) {
-        const breath = Math.sin(elapsed * 2.2 + item.exhibit.x);
-        item.mesh.position.y = item.baseY + breath * 0.025;
         const dist = playerPos
           ? Math.hypot(playerPos.x - item.exhibit.x, playerPos.z - item.exhibit.z)
           : 99;
         const desiredSign = playerPos && dist < 6.8 ? (playerPos.x < item.exhibit.x ? -1 : 1) : 1;
-        item.facingSign = (item.facingSign ?? 1) + (desiredSign - (item.facingSign ?? 1)) * Math.min(1, dt * 7);
-        const sx = (item.facingSign >= 0 ? 1 : -1) * (1 - breath * 0.01);
-        item.mesh.scale.set(sx, 1 + breath * 0.015, 1);
+        item.facingSign = desiredSign;
+        item.mesh.position.y = item.baseY;
+        item.mesh.rotation.z = 0;
+        item.mesh.scale.set(desiredSign, 1, 1);
 
         if (item.bubbleMesh && item.bubbleMat) {
           const showBubble = dist < 5.8 || isNear || isHover;
@@ -845,11 +1261,12 @@ export function buildChurchWorld(scene: THREE.Scene): RealmWorld {
       } else {
         item.mesh.rotation.y = elapsed * (isNear || isHover ? 2.0 : 1.2);
         item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.1) * 0.12;
+        item.ringMesh.rotation.z = elapsed * (isNear || isHover ? 0.85 : 0.36);
       }
 
       const activeGlow = isNear || isHover;
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * (activeGlow ? 5.5 : 2.2) + item.exhibit.x);
-      item.ringMat.opacity = activeGlow ? 0.65 + pulse * 0.22 : item.isNpc ? 0 : 0.32 + pulse * 0.12;
+      item.ringMat.opacity = activeGlow ? 0.82 + pulse * 0.16 : item.isNpc ? 0 : 0.62 + pulse * 0.14;
       const rs = activeGlow ? 1.1 + pulse * 0.06 : 1.0;
       item.ringMesh.scale.set(rs, rs, 1);
     }

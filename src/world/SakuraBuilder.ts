@@ -57,6 +57,245 @@ function createLabelTexture(title: string, accentHex: string): THREE.CanvasTextu
   return createUnifiedWorldTagTexture(title, accentHex, 'sakura');
 }
 
+function createSpringSunbeamTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+    vGrad.addColorStop(0.0, 'rgba(255, 252, 248, 0)');
+    vGrad.addColorStop(0.22, 'rgba(255, 248, 244, 0.88)');
+    vGrad.addColorStop(0.72, 'rgba(255, 236, 244, 0.42)');
+    vGrad.addColorStop(1.0, 'rgba(255, 236, 244, 0)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 128, 256);
+
+    ctx.globalCompositeOperation = 'destination-in';
+    const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
+    hGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+    hGrad.addColorStop(0.26, 'rgba(255, 255, 255, 0.85)');
+    hGrad.addColorStop(0.5, 'rgba(255, 255, 255, 1)');
+    hGrad.addColorStop(0.74, 'rgba(255, 255, 255, 0.85)');
+    hGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, 128, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSpringSparkleTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grad.addColorStop(0.0, 'rgba(255, 255, 255, 1)');
+    grad.addColorStop(0.38, 'rgba(255, 232, 244, 0.65)');
+    grad.addColorStop(1.0, 'rgba(255, 224, 240, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * 日式樱花坂道叠加层：两侧柔和白标线 + 新海诚晴空蓝斑驳树影 + 路缘堆积的粉白樱花瓣带
+ */
+function createSakuraRoadOverlayTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 512, 1024);
+
+    // 1. 两侧樱花树冠投下的斑驳晴空蓝树影（新海诚画面灵魂：阴影偏清透天青蓝）
+    for (let i = 0; i < 68; i++) {
+      const side = i % 2 === 0 ? 0 : 1;
+      const u1 = ((Math.sin((i + 1) * 19.31) * 43758.5453) % 1 + 1) % 1;
+      const u2 = ((Math.sin((i + 1) * 47.73) * 24634.6345) % 1 + 1) % 1;
+      const cx = side === 0 ? 20 + u1 * 155 : 492 - u1 * 155;
+      const cy = u2 * 1024;
+      const rx = 38 + (i % 5) * 16;
+      const ry = 28 + (i % 4) * 18;
+      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(rx, ry));
+      g.addColorStop(0.0, 'rgba(72, 102, 152, 0.24)');
+      g.addColorStop(0.65, 'rgba(86, 118, 168, 0.12)');
+      g.addColorStop(1.0, 'rgba(86, 118, 168, 0)');
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, ry / rx);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. 日式校园坂道柔和米白路缘标线与微旧虚线
+    ctx.fillStyle = 'rgba(250, 246, 238, 0.52)';
+    ctx.fillRect(36, 0, 7, 1024);
+    ctx.fillRect(469, 0, 7, 1024);
+
+    ctx.fillStyle = 'rgba(250, 246, 238, 0.28)';
+    for (let y = 18; y < 1024; y += 92) {
+      ctx.fillRect(253, y, 6, 46);
+    }
+
+    // 3. 左右路缘自然堆积的粉白樱花瓣带 + 路面零星飘落花瓣
+    const petalCols = [
+      'rgba(255, 224, 236, 0.92)',
+      'rgba(255, 240, 246, 0.90)',
+      'rgba(255, 198, 220, 0.85)',
+      'rgba(255, 250, 252, 0.88)',
+    ];
+    for (let i = 0; i < 420; i++) {
+      const u1 = ((Math.sin((i + 3) * 13.71) * 43758.5453) % 1 + 1) % 1;
+      const u2 = ((Math.sin((i + 3) * 67.19) * 24634.6345) % 1 + 1) % 1;
+      const u3 = ((Math.sin((i + 3) * 91.37) * 19384.2341) % 1 + 1) % 1;
+
+      const isDrift = i < 340;
+      const side = i % 2 === 0 ? 0 : 1;
+      const px = isDrift
+        ? side === 0
+          ? 6 + Math.pow(u1, 1.8) * 112
+          : 506 - Math.pow(u1, 1.8) * 112
+        : 95 + u1 * 322;
+      const py = u2 * 1024;
+      const rx = 2.6 + u3 * 4.4;
+      const ry = rx * 0.56;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(u3 * Math.PI * 2);
+      ctx.fillStyle = petalCols[i % petalCols.length]!;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 2.2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * 校园石灯笼温暖琥珀光晕贴图
+ */
+function createWarmLanternHaloTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grad.addColorStop(0.0, 'rgba(255, 250, 224, 0.92)');
+    grad.addColorStop(0.32, 'rgba(255, 222, 148, 0.52)');
+    grad.addColorStop(0.68, 'rgba(255, 196, 118, 0.16)');
+    grad.addColorStop(1.0, 'rgba(255, 188, 108, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * 精致五瓣樱纹传送法阵贴图（替换单调平圆环）
+ */
+function createSakuraSigilTexture(accentHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 512, 512);
+    const cx = 256;
+    const cy = 256;
+
+    const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 238);
+    glow.addColorStop(0.0, 'rgba(255, 246, 250, 0.62)');
+    glow.addColorStop(0.45, `${accentHex}52`);
+    glow.addColorStop(0.8, `${accentHex}1c`);
+    glow.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 238, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 纤细双外环与虚线刻度
+    ctx.strokeStyle = '#fff7fa';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 212, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 192, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.setLineDash([12, 10]);
+    ctx.strokeStyle = 'rgba(255, 246, 250, 0.8)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 152, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 五瓣樱花对称法阵花瓣 + 外圈五枚樱瓣点缀
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(a);
+
+      // 中心樱花瓣轮廓
+      ctx.strokeStyle = '#fff8fb';
+      ctx.fillStyle = `${accentHex}44`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.bezierCurveTo(46, -54, 48, -112, 10, -124);
+      ctx.lineTo(0, -110);
+      ctx.lineTo(-10, -124);
+      ctx.bezierCurveTo(-48, -112, -46, -54, 0, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 外环节点小樱瓣
+      ctx.fillStyle = '#fff5f8';
+      ctx.beginPath();
+      ctx.ellipse(0, -172, 7, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#fff9fc';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   const root = new THREE.Group();
   scene.add(root);
@@ -66,6 +305,8 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   const animatedExhibits: AnimatedSakuraExhibit[] = [];
   const blossomCanopies: Array<{ group: THREE.Group; phase: number }> = [];
   const cloudMeshes: Array<{ mesh: THREE.Mesh; speed: number }> = [];
+  const springBeamMats: Array<{ mat: THREE.MeshBasicMaterial; baseOpacity: number; phase: number }> = [];
+  const lanternHalos: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
   const shadowCasters: THREE.Mesh[] = [];
   const shadowLights: THREE.Light[] = [];
   const disposables: Array<{ dispose: () => void }> = [];
@@ -112,7 +353,7 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   }
 
   // Rolling soft spring green Kansai hills in the far distance
-  const hillMat = track(new THREE.MeshStandardMaterial({ color: '#79b36b', roughness: 0.95 }));
+  const hillMat = track(new THREE.MeshStandardMaterial({ color: '#84a878', roughness: 0.96 }));
   for (const h of [
     { x: -45, z: -55, r: 28 },
     { x: 48, z: -52, r: 30 },
@@ -132,7 +373,7 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   const springSun = new THREE.DirectionalLight('#fff8eb', 1.85);
   springSun.position.set(18, 28, 20);
   springSun.castShadow = true;
-  springSun.shadow.mapSize.set(2048, 2048);
+  springSun.shadow.mapSize.set(1024, 1024);
   springSun.shadow.camera.near = 2;
   springSun.shadow.camera.far = 95;
   springSun.shadow.camera.left = -26;
@@ -146,6 +387,38 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   const sakuraBounce = new THREE.DirectionalLight('#ffe3ef', 0.72);
   sakuraBounce.position.set(-16, 12, -14);
   root.add(sakuraBounce);
+
+  // 校门坡顶柔光补光，避免远处的 Eiko 与艺大正门在强晴空下对比发闷
+  const crestPlazaFill = new THREE.PointLight('#fff4f8', 3.8, 22, 1.45);
+  crestPlazaFill.position.set(0, SAKURA_SLOPE.maxHeight + 5.6, -17.5);
+  root.add(crestPlazaFill);
+
+  // 穿过樱花树冠的轻盈新海诚春日斜阳体积光束
+  const springBeamTex = track(createSpringSunbeamTexture());
+  for (const [idx, sb] of [
+    { x: 1.8, z: 10.0, w: 3.4, h: 17.5, op: 0.068 },
+    { x: -1.4, z: 2.0, w: 3.8, h: 18.0, op: 0.072 },
+    { x: 1.5, z: -6.0, w: 3.6, h: 18.0, op: 0.068 },
+    { x: -1.2, z: -15.0, w: 4.0, h: 18.5, op: 0.074 },
+  ].entries()) {
+    const beamY = getSakuraFloorHeightAt(sb.x, sb.z) + 6.2;
+    const beamMat = track(
+      new THREE.MeshBasicMaterial({
+        map: springBeamTex,
+        color: '#fff6f8',
+        transparent: true,
+        opacity: sb.op,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const beamMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(sb.w, sb.h)), beamMat);
+    beamMesh.position.set(sb.x, beamY, sb.z);
+    beamMesh.rotation.set(0.18, 0.24, -0.34);
+    root.add(beamMesh);
+    springBeamMats.push({ mat: beamMat, baseOpacity: sb.op, phase: idx * 1.35 });
+  }
 
   // --- 高清动漫手绘春日樱花坂道贴图（彻底告别搓衣板砖纹与塑料草地）---
   const texLoader = new THREE.TextureLoader();
@@ -184,8 +457,9 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   const grassMat = track(
     new THREE.MeshStandardMaterial({
       map: grassTex,
-      color: '#f8fff2',
-      roughness: 0.92,
+      color: '#cfdca3',
+      roughness: 0.95,
+      metalness: 0.0,
     }),
   );
   const concreteMat = track(new THREE.MeshStandardMaterial({ color: '#f0ece4', roughness: 0.8 }));
@@ -222,6 +496,40 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   slopeMesh.receiveShadow = true;
   root.add(slopeMesh);
   floorMeshes.push(slopeMesh);
+
+  // 路面高级感叠加层：斑驳樱花树影 + 日式柔和路面标线 + 路缘粉白花瓣带
+  const roadOverlayTex = track(createSakuraRoadOverlayTexture());
+  const roadOverlayMat = track(
+    new THREE.MeshBasicMaterial({
+      map: roadOverlayTex,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+  const slopeOverlay = new THREE.Mesh(track(new THREE.PlaneGeometry(15.1, slopeLen)), roadOverlayMat);
+  slopeOverlay.rotation.x = -Math.PI / 2 + slopeAngle;
+  slopeOverlay.position.set(0, SAKURA_SLOPE.maxHeight / 2 + 0.018, (SAKURA_SLOPE.startZ + SAKURA_SLOPE.topZ) / 2);
+  root.add(slopeOverlay);
+
+  const flatOverlayTex = track(createSakuraRoadOverlayTexture());
+  flatOverlayTex.repeat.set(1, 0.58);
+  const flatOverlayMat = track(
+    new THREE.MeshBasicMaterial({
+      map: flatOverlayTex,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+  const southOverlay = new THREE.Mesh(track(new THREE.PlaneGeometry(15.1, 8.2)), flatOverlayMat);
+  southOverlay.rotation.x = -Math.PI / 2;
+  southOverlay.position.set(0, 0.018, 20.0);
+  root.add(southOverlay);
 
   // 3. North crest University Gate Plaza (z = -16 -> -27, y = 3.2)
   const plazaFloor = new THREE.Mesh(track(new THREE.PlaneGeometry(24.0, 12.0)), plazaMat);
@@ -485,16 +793,18 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
   clockFace.position.set(0, crestY + 15.1, -28.18);
   root.add(clockFace);
 
-  // --- 沿樱花坂道点缀暖光石灯笼，打破长直坡单调感 ---
-  const lanternStoneMat = track(new THREE.MeshStandardMaterial({ color: '#ddd6cc', roughness: 0.82 }));
+  // --- 沿樱花坂道点缀暖光石灯笼与柔和光晕，打破长直坡单调感 ---
+  const lanternStoneMat = track(new THREE.MeshStandardMaterial({ color: '#ddd6cc', roughness: 0.84 }));
   const lanternGlowMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#fff4cc',
+      color: '#fff6d8',
       emissive: new THREE.Color('#ffd37a'),
-      emissiveIntensity: 1.15,
+      emissiveIntensity: 1.35,
     }),
   );
-  for (const lz of [13.5, 5.5, -2.5, -10.5]) {
+  const lanternHaloTex = track(createWarmLanternHaloTexture());
+  const lanternHaloGeo = track(new THREE.PlaneGeometry(1.55, 1.55));
+  for (const [lIdx, lz] of [13.5, 5.5, -2.5, -10.5].entries()) {
     for (const side of [-1, 1]) {
       const lx = side * 6.8;
       const ly = getSakuraFloorHeightAt(lx, lz);
@@ -511,6 +821,22 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
       cap.position.y = 1.88;
       cap.rotation.y = Math.PI / 4;
       lg.add(cap);
+
+      const haloMat = track(
+        new THREE.MeshBasicMaterial({
+          map: lanternHaloTex,
+          color: '#ffe4a8',
+          transparent: true,
+          opacity: 0.62,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const halo = new THREE.Mesh(lanternHaloGeo, haloMat);
+      halo.position.set(0, 1.56, 0.22);
+      lg.add(halo);
+      lanternHalos.push({ mesh: halo, mat: haloMat, phase: lIdx * 1.15 + (side > 0 ? 0.6 : 0) });
+
       root.add(lg);
     }
   }
@@ -534,17 +860,31 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
 
     const onSlope = exhibit.z < SAKURA_SLOPE.startZ && exhibit.z > SAKURA_SLOPE.topZ;
     const localTilt = onSlope ? slopeAngle : 0;
+    const isPortal = exhibit.id === 'portal-to-palace' || exhibit.id === 'portal-to-church';
 
     const ringMat = track(
-      new THREE.MeshBasicMaterial({
-        color: exhibit.accentHex,
-        transparent: true,
-        opacity: 0,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
+      isPortal
+        ? new THREE.MeshBasicMaterial({
+            map: track(createSakuraSigilTexture(exhibit.accentHex)),
+            color: '#ffffff',
+            transparent: true,
+            opacity: 0.78,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        : new THREE.MeshBasicMaterial({
+            color: exhibit.accentHex,
+            transparent: true,
+            opacity: 0,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
     );
-    const ringMesh = new THREE.Mesh(track(new THREE.RingGeometry(0.68, 0.84, 28)), ringMat);
+    const ringMesh = new THREE.Mesh(
+      track(isPortal ? new THREE.PlaneGeometry(2.35, 2.35) : new THREE.RingGeometry(0.68, 0.84, 28)),
+      ringMat,
+    );
     ringMesh.rotation.x = -Math.PI / 2 + localTilt;
     ringMesh.position.y = 0.04;
     group.add(ringMesh);
@@ -678,8 +1018,8 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     });
   }
 
-  // --- SAKURA FUBUKI: 320 Fluttering Pink Cherry Blossom Petals Drifting Across the Breeze! ---
-  const petalCount = 320;
+  // --- SAKURA FUBUKI: 240 Fluttering Pink Cherry Blossom Petals Drifting Across the Breeze! ---
+  const petalCount = 240;
   const petalPos = new Float32Array(petalCount * 3);
   const petalPhase = new Float32Array(petalCount);
   for (let i = 0; i < petalCount; i++) {
@@ -713,6 +1053,68 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     ),
   );
 
+  // 镜头前景缓慢掠过的大片柔美飘落樱花瓣（增强电影前后景空间纵深）
+  const fgPetalCount = 32;
+  const fgPetalPos = new Float32Array(fgPetalCount * 3);
+  const fgPetalPhase = new Float32Array(fgPetalCount);
+  for (let i = 0; i < fgPetalCount; i++) {
+    const r1 = ((Math.sin((i + 5) * 29.71) * 43758.5453) % 1 + 1) % 1;
+    const r2 = ((Math.sin((i + 5) * 71.13) * 24634.6345) % 1 + 1) % 1;
+    const r3 = ((Math.sin((i + 5) * 41.89) * 19384.2341) % 1 + 1) % 1;
+    fgPetalPos[i * 3] = (r1 - 0.5) * 16;
+    fgPetalPos[i * 3 + 1] = 2.2 + r2 * 6.8;
+    fgPetalPos[i * 3 + 2] = 6.0 + r3 * 22.0;
+    fgPetalPhase[i] = r1 * Math.PI * 2;
+  }
+  const fgPetalGeo = track(new THREE.BufferGeometry());
+  fgPetalGeo.setAttribute('position', new THREE.BufferAttribute(fgPetalPos, 3));
+  root.add(
+    new THREE.Points(
+      fgPetalGeo,
+      track(
+        new THREE.PointsMaterial({
+          map: petalSpriteTex,
+          color: '#ffe3f0',
+          size: 0.72,
+          transparent: true,
+          opacity: 0.78,
+          alphaTest: 0.06,
+          depthWrite: false,
+        }),
+      ),
+    ),
+  );
+
+  // 春日晨光浮尘微粒：与樱花瓣交织出新海诚式通透空气感
+  const sparkleCount = 64;
+  const sparklePos = new Float32Array(sparkleCount * 3);
+  const sparklePhase = new Float32Array(sparkleCount);
+  for (let i = 0; i < sparkleCount; i++) {
+    const r1 = ((Math.sin(i * 23.17) * 43758.5453) % 1 + 1) % 1;
+    const r2 = ((Math.sin(i * 61.93) * 24634.6345) % 1 + 1) % 1;
+    const r3 = ((Math.sin(i * 37.41) * 19384.2341) % 1 + 1) % 1;
+    const sx = (r1 - 0.5) * 18;
+    const sz = -20 + r3 * 38;
+    sparklePos[i * 3] = sx;
+    sparklePos[i * 3 + 1] = getSakuraFloorHeightAt(sx, sz) + 0.8 + r2 * 7.8;
+    sparklePos[i * 3 + 2] = sz;
+    sparklePhase[i] = r1 * Math.PI * 2;
+  }
+  const sparkleGeo = track(new THREE.BufferGeometry());
+  sparkleGeo.setAttribute('position', new THREE.BufferAttribute(sparklePos, 3));
+  const sparkleMat = track(
+    new THREE.PointsMaterial({
+      map: track(createSpringSparkleTexture()),
+      color: '#fff5fa',
+      size: 0.24,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  root.add(new THREE.Points(sparkleGeo, sparkleMat));
+
   const update = (
     dt: number,
     elapsed: number,
@@ -721,6 +1123,16 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
     playerPos?: THREE.Vector3,
     hoveredExhibitId?: string | null,
   ): void => {
+    for (const sb of springBeamMats) {
+      sb.mat.opacity = sb.baseOpacity + Math.sin(elapsed * 0.75 + sb.phase) * 0.012;
+    }
+
+    for (const lh of lanternHalos) {
+      const pulse = 1 + Math.sin(elapsed * 2.2 + lh.phase) * 0.08;
+      lh.mesh.scale.set(pulse, pulse, 1);
+      lh.mat.opacity = 0.56 + Math.sin(elapsed * 2.2 + lh.phase) * 0.1;
+    }
+
     // Gentle spring breeze swaying the sakura blossom canopies
     for (const c of blossomCanopies) {
       c.group.rotation.z = Math.sin(elapsed * 1.1 + c.phase) * 0.035;
@@ -738,15 +1150,14 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
       const isNear = item.exhibit.id === nearestExhibitId;
       const isHover = item.exhibit.id === hoveredExhibitId;
       if (item.isNpc) {
-        const breath = Math.sin(elapsed * 2.3 + item.exhibit.x);
-        item.mesh.position.y = item.baseY + breath * 0.025;
         const dist = playerPos
           ? Math.hypot(playerPos.x - item.exhibit.x, playerPos.z - item.exhibit.z)
           : 99;
         const desiredSign = playerPos && dist < 6.8 ? (playerPos.x < item.exhibit.x ? -1 : 1) : 1;
-        item.facingSign = (item.facingSign ?? 1) + (desiredSign - (item.facingSign ?? 1)) * Math.min(1, dt * 7);
-        const sx = (item.facingSign >= 0 ? 1 : -1) * (1 - breath * 0.01);
-        item.mesh.scale.set(sx, 1 + breath * 0.015, 1);
+        item.facingSign = desiredSign;
+        item.mesh.position.y = item.baseY;
+        item.mesh.rotation.z = 0;
+        item.mesh.scale.set(desiredSign, 1, 1);
 
         if (item.bubbleMesh && item.bubbleMat) {
           const showBubble = dist < 5.8 || isNear || isHover;
@@ -756,11 +1167,21 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
       } else {
         item.mesh.rotation.y = elapsed * (isNear || isHover ? 2.0 : 1.2);
         item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.1) * 0.12;
+        if (item.exhibit.id === 'portal-to-palace' || item.exhibit.id === 'portal-to-church') {
+          item.ringMesh.rotation.z = elapsed * (isNear || isHover ? 0.82 : 0.34);
+        }
       }
 
       const activeGlow = isNear || isHover;
+      const isPortal = item.exhibit.id === 'portal-to-palace' || item.exhibit.id === 'portal-to-church';
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * (activeGlow ? 5.5 : 2.2) + item.exhibit.x);
-      item.ringMat.opacity = activeGlow ? 0.65 + pulse * 0.22 : item.isNpc ? 0 : 0.32 + pulse * 0.12;
+      item.ringMat.opacity = activeGlow
+        ? 0.82 + pulse * 0.16
+        : item.isNpc
+          ? 0
+          : isPortal
+            ? 0.68 + pulse * 0.14
+            : 0.32 + pulse * 0.12;
       const rs = activeGlow ? 1.1 + pulse * 0.06 : 1.0;
       item.ringMesh.scale.set(rs, rs, 1);
     }
@@ -781,6 +1202,44 @@ export function buildSakuraWorld(scene: THREE.Scene): RealmWorld {
         attr.setXYZ(i, pxVal, pyVal, pzVal);
       }
       attr.needsUpdate = true;
+    }
+
+    // 镜头前景大花瓣悠缓斜掠飘过
+    const fgAttr = fgPetalGeo.getAttribute('position');
+    if (fgAttr instanceof THREE.BufferAttribute) {
+      for (let i = 0; i < fgPetalCount; i++) {
+        const ph = fgPetalPhase[i] ?? 0;
+        let fx = fgAttr.getX(i) + (0.42 + Math.sin(elapsed * 0.9 + ph) * 0.28) * dt;
+        let fy = fgAttr.getY(i) - (0.34 + Math.cos(elapsed * 0.75 + ph) * 0.1) * dt;
+        let fz = fgAttr.getZ(i) + 0.18 * dt;
+        if (fy < 1.0 || fx > 10 || fz > 29) {
+          fx = -9.5 + ((i * 5.3) % 14);
+          fy = 7.4 + (i % 4) * 0.6;
+          fz = 5.0 + ((i * 7.1) % 20);
+        }
+        fgAttr.setXYZ(i, fx, fy, fz);
+      }
+      fgAttr.needsUpdate = true;
+    }
+
+    // 晨光浮尘随微风轻柔上浮明灭
+    sparkleMat.opacity = 0.52 + Math.sin(elapsed * 1.7) * 0.14;
+    const sAttr = sparkleGeo.getAttribute('position');
+    if (sAttr instanceof THREE.BufferAttribute) {
+      for (let i = 0; i < sparkleCount; i++) {
+        const ph = sparklePhase[i] ?? 0;
+        let sx = sAttr.getX(i) + Math.sin(elapsed * 0.7 + ph) * dt * 0.16;
+        let sy = sAttr.getY(i) + dt * 0.12;
+        const sz = sAttr.getZ(i);
+        const floorH = getSakuraFloorHeightAt(sx, sz);
+        if (sy > floorH + 9.2) {
+          sy = floorH + 0.7;
+        }
+        if (sx > 10) sx = -10;
+        if (sx < -10) sx = 10;
+        sAttr.setXYZ(i, sx, sy, sz);
+      }
+      sAttr.needsUpdate = true;
     }
   };
 
